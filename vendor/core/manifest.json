@@ -1,0 +1,25 @@
+{
+  "commit": "f3e8325fc9560270b0eefcc942e1d677c50a7542",
+  "inputs": {
+    "airgap/common.ts": "d81c5031ca0b7a1c89c951334b403174b31f62de9f2b5dd8bda2930487300624",
+    "airgap/deployAccountV3.ts": "6ec3884b2accacf7d7eb91b3a618ba9c82f116f4856ede2963fdfa296760b142",
+    "airgap/envelope.ts": "0506b258b9c00b2ee3f1aa9e70e5c6118f8fe9c7a246b9aad76f9d8d16836f74",
+    "airgap/index.ts": "86d72e565f53bf9f8c1f967e5277427f3eff8300783ef3fd7db6e547d8290848",
+    "airgap/invokeV3.ts": "fdb7424bc39d0d15560df4e7144a2e890b5438fbb047accaa887a08b05249551",
+    "airgap/message.ts": "a2073b88674943865c76677fc13180f1352293c6cd0b69aec91d07e03fa65c09",
+    "airgap/outsideExecution.ts": "9b3c9ced04821f2022f616b65884101fb2d660d575107e4510d21997876695d7",
+    "airgap/snip12.ts": "36807df139e6fc336bc7d133cdaaaf3b8d94baee69797b3fcc82401d061531c2",
+    "airgap/types.ts": "cc62e617b59e336c0ac79be187717012b3797776bcc4c6e5853db62e57c9a27e",
+    "airgap/vaultPrivateKeyApproval.ts": "ba51e4b9f3815ed02ad3976d1958c41c9e47ec29354901c8aa92f51c9f2975ba",
+    "airgap/vectors.json": "024003ceb1cc0041031b859ac27d15f7468281c6093b4151caf1aa7d7c920b03",
+    "airgap/vectors.ts": "2cd4fc0147724770034cfc2c96809acc795d04fe24b52ed294a56f529a9bb0db",
+    "privacy/vault/vaultViewingKeyMessage.ts": "9510b88f4997817fbe4c3cca08b565f8a3cc876e538fb18d9cfb0120ca3e946c",
+    "starknet/snip12Domain.ts": "ed7f96b21ef02c8605c5b03b1ae43a7f05d8fc5b44828ff4e994c84632ba79c4",
+    "starknet/feltCompare.ts": "b1586e00f27461adf351d05efb91e1694850f3520caf6d4e194249ca3a1ac25a",
+    "starknet/multisig.ts": "d4ff067658872c25556d21f5b128fb148ef8ca8dfac1424987a4d4338693ace7",
+    "starknet/outsideExecution.ts": "d423b45ad745b47c80e092cffa4d8b6823e7fd7e18c0b314e4737ff2fa33eb74",
+    "privacy/vault/memberEncryptionKey.ts": "efdcbbae603780520ed93e5037e736e1977021f1f3898ba66e7d7f0b44d05ba8",
+    "api/xverse/multisigReservedPayloads.ts": "1de50cc4113d068829ef71200955159da8e0347d5a7ce428599b5d9e8a3dd19c",
+    "transactions/starknet/multisig/types.ts": "e42a39085846b40bc594ba7115ed48234c0393b6d83c0dd7f16e5cf67f7aaf18"
+  }
+}
