@@ -49,7 +49,7 @@ export async function syncFiles(root, files, mode) {
     }
   }
   for (const entry of entries.filter((entry) => entry.isFile())) {
-    const path = relative(destination, join(entry.parentPath, entry.name));
+    const path = relative(destination, join(entry.parentPath, entry.name)).split(sep).join('/');
     if (files.has(path)) continue;
     if (mode === '--check') throw new Error(`Unexpected vendored file: ${path}`);
     await unlink(await safeTarget(path));
