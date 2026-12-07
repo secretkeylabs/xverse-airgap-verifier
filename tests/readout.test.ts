@@ -15,7 +15,7 @@ import vectors from '../vendor/core/airgap/vectors.json';
 const MAINNET = '0x534e5f4d41494e';
 const SEPOLIA = '0x534e5f5345504f4c4941';
 const STRK = '0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d';
-const USDC = '0x53c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8';
+const USDC_E = '0x53c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8';
 const TRANSFER = starknetHash.getSelectorFromName('transfer');
 const APPROVE = starknetHash.getSelectorFromName('approve');
 const MAX_LIMB = '0xffffffffffffffffffffffffffffffff';
@@ -144,10 +144,10 @@ describe('exact transaction amounts and calls', () => {
   it.each([
     [STRK, '0x0', '0x0', '0 STRK'],
     [STRK, '0x1', '0x0', '0.000000000000000001 STRK'],
-    [USDC, '0x1', '0x0', '0.000001 USDC'],
-    [USDC, '0x12d644', '0x0', '1.2345 USDC'],
+    [USDC_E, '0x1', '0x0', '0.000001 USDC.e'],
+    [USDC_E, '0x12d644', '0x0', '1.2345 USDC.e'],
     [STRK, MAX_LIMB, MAX_LIMB, `${MAX_STRK} STRK`],
-    [USDC, MAX_LIMB, MAX_LIMB, '115792089237316195423570985008687907853269984665640564039457584007913129.639935 USDC'],
+    [USDC_E, MAX_LIMB, MAX_LIMB, '115792089237316195423570985008687907853269984665640564039457584007913129.639935 USDC.e'],
   ])('shows the signed transfer in full precision: %s %s %s', (contract, low, high, amount) => {
     const call = verifyScannedText(encode(invokeWire([[contract, TRANSFER, ['0x1234', low, high]]]))).readout.calls[0];
     expect(call.action).toBe('Transfer');
@@ -174,7 +174,7 @@ describe('exact transaction amounts and calls', () => {
 
   it('keeps unknown and wrong-network token amounts in exact raw units', () => {
     const readout = verifyScannedText(encode(invokeWire([
-      [USDC, TRANSFER, ['0x1234', '0x1', '0x0']],
+      [USDC_E, TRANSFER, ['0x1234', '0x1', '0x0']],
       ['0x999', TRANSFER, ['0x1234', MAX_LIMB, MAX_LIMB]],
       ['0x999', APPROVE, ['0x1234', MAX_LIMB, MAX_LIMB]],
     ], SEPOLIA))).readout;
