@@ -1,0 +1,174 @@
+import { hash } from 'starknet';
+import { feltValue } from '../starknet/feltValue';
+import type { StarknetMultisigCall, StarknetResourceBounds } from '../transactions/starknet/multisig/artifacts';
+import {
+  AIR_GAP_MAX_NODES,
+  assertKeys,
+  encodeDaMode,
+  encodeResourceBounds,
+  formatFeltHash,
+  invalid,
+  quantityHex,
+  readChainId,
+  readDaMode,
+  readEmptyArray,
+  readFeltArray,
+  readHex,
+  readRecord,
+  readResourceBounds,
+  toResourceBoundsBN,
+  withDecodeError,
+  type AirGapChainId,
+} from './common';
+import { encodeAirGapEnvelope } from './envelope';
+import type { AirGapCall, AirGapEnvelope } from './types';
+
+export type AirGapInvokeV3 = {
+  formatVersion: '0x1';
+  kind: 'invokeV3';
+  accountAddress: string;
+  executeCalldata: string[];
+  nonce: string;
+  resourceBounds: StarknetResourceBounds;
+  tip: string;
+  chainId: AirGapChainId;
+  version: '0x3';
+  nonceDataAvailabilityMode: 'L1' | 'L2';
+  feeDataAvailabilityMode: 'L1' | 'L2';
+  paymasterData: [];
+  accountDeploymentData: [];
+  proofFacts: [];
+  calls: AirGapCall[];
+};
+
+const WIRE_KEYS = ['v', 'k', 'a', 'c', 'n', 'r', 't', 'ch', 'tv', 'nd', 'fd', 'pm', 'ad', 'pf'];
+
+function parseCalls(calldata: string[]): AirGapCall[] {
+  if (calldata.length === 0) invalid();
+  const count = BigInt(calldata[0]);
+  if (count === 0n || count > BigInt(calldata.length)) invalid();
+  const calls: AirGapCall[] = [];
+  let offset = 1;
+  for (let index = 0; index < Number(count); index++) {
+    if (offset + 3 > calldata.length) invalid();
+    const [contractAddress, selector, length] = calldata.slice(offset, offset + 3);
+    offset += 3;
+    const size = BigInt(length);
+    if (size > BigInt(calldata.length - offset)) invalid();
+    calls.push({ contractAddress, selector, calldata: calldata.slice(offset, offset + Number(size)) });
+    offset += Number(size);
+  }
+  if (offset !== calldata.length) invalid();
+  return calls;
+}
+
+export function decodeAirGapInvokeV3(value: unknown): AirGapInvokeV3 {
+  const wire = readRecord(value);
+  assertKeys(wire, WIRE_KEYS);
+  if (readHex(wire.v) !== '0x1' || wire.k !== 'invokeV3' || readHex(wire.tv) !== '0x3') invalid();
+  const resourceBounds = readResourceBounds(wire.r);
+  const executeCalldata = readFeltArray(wire.c);
+  return {
+    formatVersion: '0x1',
+    kind: 'invokeV3',
+    accountAddress: readHex(wire.a),
+    executeCalldata,
+    nonce: readHex(wire.n),
+    resourceBounds,
+    tip: readHex(wire.t, 1n << 64n),
+    chainId: readChainId(wire.ch),
+    version: '0x3',
+    nonceDataAvailabilityMode: readDaMode(wire.nd),
+    feeDataAvailabilityMode: readDaMode(wire.fd),
+    paymasterData: readEmptyArray(wire.pm),
+    accountDeploymentData: readEmptyArray(wire.ad),
+    proofFacts: readEmptyArray(wire.pf),
+    calls: parseCalls(executeCalldata),
+  };
+}
+
+type InvokeFields = Omit<AirGapInvokeV3, 'formatVersion' | 'kind' | 'calls' | 'chainId'> & { chainId: string };
+
+export type AirGapInvokeV3Input = InvokeFields & {
+  calls: StarknetMultisigCall[];
+};
+
+function toWire(payload: InvokeFields): AirGapEnvelope {
+  if (!Array.isArray(payload.executeCalldata) || payload.executeCalldata.length > AIR_GAP_MAX_NODES) invalid();
+  return {
+    v: '0x1',
+    k: 'invokeV3',
+    a: quantityHex(payload.accountAddress),
+    c: Array.from(payload.executeCalldata, (felt) => quantityHex(felt)),
+    n: quantityHex(payload.nonce),
+    r: encodeResourceBounds(payload.resourceBounds),
+    t: quantityHex(payload.tip, 1n << 64n),
+    ch: quantityHex(payload.chainId),
+    tv: payload.version,
+    nd: encodeDaMode(payload.nonceDataAvailabilityMode),
+    fd: encodeDaMode(payload.feeDataAvailabilityMode),
+    pm: payload.paymasterData,
+    ad: payload.accountDeploymentData,
+    pf: payload.proofFacts,
+  };
+}
+
+function assertCallsEqual(actual: AirGapCall[], expected: AirGapCall[]): void {
+  if (!Array.isArray(actual) || actual.length !== expected.length) invalid();
+  for (const [index, call] of actual.entries()) {
+    const signed = expected[index];
+    if (quantityHex(call.contractAddress) !== signed.contractAddress || quantityHex(call.selector) !== signed.selector)
+      invalid();
+    if (
+      !Array.isArray(call.calldata) ||
+      call.calldata.length !== signed.calldata.length ||
+      Array.from(call.calldata).some((felt, argument) => quantityHex(felt) !== signed.calldata[argument])
+    )
+      invalid();
+  }
+}
+
+/** Encodes only signed fields after checking the readable calls against Cairo 1 calldata. */
+export function encodeAirGapInvokeV3(artifact: AirGapInvokeV3Input): string {
+  return withDecodeError(() => {
+    const wire = toWire(artifact);
+    const decoded = decodeAirGapInvokeV3(wire);
+    if (!Array.isArray(artifact.calls) || artifact.calls.length !== decoded.calls.length) invalid();
+    const calls = Array.from(artifact.calls, (call) => {
+      if (typeof call.entrypoint !== 'string' || call.entrypoint.trim() === '') invalid();
+      const entrypoint = call.entrypoint.trim();
+      return {
+        contractAddress: call.contractAddress,
+        selector: feltValue(entrypoint)?.toString() ?? hash.getSelectorFromName(entrypoint),
+        calldata: call.calldata,
+      };
+    });
+    assertCallsEqual(calls, decoded.calls);
+    return encodeAirGapEnvelope(wire);
+  });
+}
+
+/** Revalidates the signed fields and readable calls; never reads an artifact's cached hash. */
+export function hashAirGapInvokeV3(payload: AirGapInvokeV3): string {
+  return withDecodeError(() => {
+    if (payload.formatVersion !== '0x1' || payload.kind !== 'invokeV3') invalid();
+    const validated = decodeAirGapInvokeV3(toWire(payload));
+    assertCallsEqual(payload.calls, validated.calls);
+    const resourceBounds = toResourceBoundsBN(validated.resourceBounds);
+    const result = hash.calculateInvokeTransactionHash({
+      senderAddress: validated.accountAddress,
+      version: validated.version,
+      compiledCalldata: validated.executeCalldata,
+      chainId: validated.chainId,
+      nonce: BigInt(validated.nonce),
+      accountDeploymentData: validated.accountDeploymentData,
+      nonceDataAvailabilityMode: validated.nonceDataAvailabilityMode === 'L1' ? 0 : 1,
+      feeDataAvailabilityMode: validated.feeDataAvailabilityMode === 'L1' ? 0 : 1,
+      resourceBounds,
+      tip: BigInt(validated.tip),
+      paymasterData: validated.paymasterData,
+      proofFacts: validated.proofFacts,
+    });
+    return formatFeltHash(result);
+  });
+}
