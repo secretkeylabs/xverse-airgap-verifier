@@ -1,4 +1,5 @@
 import { hash } from 'starknet';
+import { feltValue } from '../starknet/feltValue';
 import type { StarknetMultisigCall, StarknetResourceBounds } from '../transactions/starknet/multisig/artifacts';
 import {
   AIR_GAP_MAX_NODES,
@@ -135,9 +136,10 @@ export function encodeAirGapInvokeV3(artifact: AirGapInvokeV3Input): string {
     if (!Array.isArray(artifact.calls) || artifact.calls.length !== decoded.calls.length) invalid();
     const calls = Array.from(artifact.calls, (call) => {
       if (typeof call.entrypoint !== 'string' || call.entrypoint.trim() === '') invalid();
+      const entrypoint = call.entrypoint.trim();
       return {
         contractAddress: call.contractAddress,
-        selector: hash.getSelectorFromName(call.entrypoint.trim()),
+        selector: feltValue(entrypoint)?.toString() ?? hash.getSelectorFromName(entrypoint),
         calldata: call.calldata,
       };
     });

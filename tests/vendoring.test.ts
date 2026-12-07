@@ -64,7 +64,7 @@ it.each(['vendor', 'vendor/core', 'vendor/core/linked'])('rejects a symlink at %
 it('records whole-file input hashes for every vendored source and license', async () => {
   const destination = resolve('vendor/core');
   const manifest = JSON.parse(await readFile(join(destination, 'manifest.json'), 'utf8'));
-  expect(manifest.commit).toBe('1f8cd26c75f59a8e759f688b13c6f5e45a514f64');
+  expect(manifest.commit).toBe('e4c9a1a62686c9acb9d2205da4bb4b03919f7c68');
   for (const [path, hash] of Object.entries(manifest.inputs)) {
     expect(createHash('sha256').update(await readFile(join(destination, path))).digest('hex'), path).toBe(hash);
   }

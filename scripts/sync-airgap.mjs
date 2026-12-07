@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:p
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const commit = '1f8cd26c75f59a8e759f688b13c6f5e45a514f64';
+const commit = 'e4c9a1a62686c9acb9d2205da4bb4b03919f7c68';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export async function syncFiles(root, files, mode) {

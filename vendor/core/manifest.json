@@ -1,12 +1,13 @@
 {
-  "commit": "1f8cd26c75f59a8e759f688b13c6f5e45a514f64",
+  "commit": "e4c9a1a62686c9acb9d2205da4bb4b03919f7c68",
   "inputs": {
     "airgap/common.ts": "6bc17a41484539d30ad3f94970bc0ba543983940648117af3ac2c6bb2727c8ed",
     "transactions/starknet/multisig/artifacts.ts": "011cef75be5e5fa7347c12973c57f7f00422a456aea7c9f209208713a7de0f70",
     "airgap/deployAccountV3.ts": "fd161e7e2a721e601532ced9c84d12a58823fae69338709027e7c368d9566efd",
     "airgap/envelope.ts": "0506b258b9c00b2ee3f1aa9e70e5c6118f8fe9c7a246b9aad76f9d8d16836f74",
     "airgap/types.ts": "024edf006a22f6382c41fa4fd1bacfe6feda99087d801655da204e6313896eda",
-    "airgap/invokeV3.ts": "27eaec64c02950ab8719cbcfd156f119c3949e69783f57bf20f24c19f534c1b5",
+    "airgap/invokeV3.ts": "95184effd5f0c4cda09c5546dd199324d3c1aae77ae8bbd41f25439287936b59",
+    "starknet/feltValue.ts": "163bd616b7cb759413a94d9bfc68c32e7e3e7571c2a004c7313b67c7b184d839",
     "airgap/message.ts": "54dea3f70258083ffa4335373cf7403042749b1414fae749a0ff3af3dd86b2b4",
     "api/xverse/multisigReservedStarknetPayloads.ts": "2ae26041bd7e00e8132682836f28ed49ab45a101d7c6a8f5756abf87a17b46f8",
     "privacy/vault/memberEncryptionKeyPayload.ts": "4359666122cc51f57695bf6402733551543215b4e63b5a5cb181fe7cf413d51c",
@@ -14,7 +15,6 @@
     "privacy/vault/vaultViewingKeyMessage.ts": "76f4e848ec1f66583ae450a5911e931722e87892ab7421fed3b25fd8dccc96af",
     "starknet/publicKey.ts": "e8cdb8b4a63524d4d858bb21a322fb06390d9d38f351bed94f649b2b0c972fbf",
     "starknet/outsideExecutionParser.ts": "7aa4c3569153ddd5b5bbea8b54b93f9f5cabab0f1f1fedc813ed8921eb3a5b67",
-    "starknet/feltValue.ts": "163bd616b7cb759413a94d9bfc68c32e7e3e7571c2a004c7313b67c7b184d839",
     "airgap/snip12.ts": "82d50e8ba76719bfe7c672dedaed342f219e67fb3d2d24f0c257ffd827420009",
     "airgap/outsideExecution.ts": "92e25d9322d444cdeabfa96c95998a5a37ecfb363c912495412bdf7697d0bd6b",
     "airgap/vaultPrivateKeyApproval.ts": "354b865ccf52232dad8859b08d18912c168a0363983858a8207f9f251e4a1b9c",
