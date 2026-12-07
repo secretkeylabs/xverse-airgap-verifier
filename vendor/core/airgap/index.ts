@@ -20,14 +20,14 @@ export {
 } from './common';
 export type { AirGapChainId } from './common';
 export { encodeAirGapDeployAccountV3, hashAirGapDeployAccountV3, type AirGapDeployAccountV3 } from './deployAccountV3';
-export { encodeAirGapInvokeV3, hashAirGapInvokeV3 } from './invokeV3';
+export { encodeAirGapInvokeV3, hashAirGapInvokeV3, type AirGapInvokeV3, type AirGapInvokeV3Input } from './invokeV3';
 export { encodeAirGapMessage, hashAirGapMessage, type AirGapMessage } from './message';
 export {
   encodeAirGapOutsideExecution,
   hashAirGapOutsideExecution,
   type AirGapOutsideExecution,
 } from './outsideExecution';
-export type { AirGapCall, AirGapInvokeV3, AirGapPayload } from './types';
+export type { AirGapCall, AirGapPayload } from './types';
 export {
   encodeAirGapVaultPrivateKeyApproval,
   hashAirGapVaultPrivateKeyApproval,

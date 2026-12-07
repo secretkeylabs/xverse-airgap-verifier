@@ -1,11 +1,12 @@
 {
-  "commit": "fce0cde8a6909b2bb65f4ec6d3b31b964529a481",
+  "commit": "15e33bdaeb99f5c0feb3fadc298d8d75a1602e38",
   "inputs": {
     "airgap/common.ts": "6bc17a41484539d30ad3f94970bc0ba543983940648117af3ac2c6bb2727c8ed",
     "transactions/starknet/multisig/artifacts.ts": "011cef75be5e5fa7347c12973c57f7f00422a456aea7c9f209208713a7de0f70",
     "airgap/deployAccountV3.ts": "fd161e7e2a721e601532ced9c84d12a58823fae69338709027e7c368d9566efd",
     "airgap/envelope.ts": "0506b258b9c00b2ee3f1aa9e70e5c6118f8fe9c7a246b9aad76f9d8d16836f74",
-    "airgap/types.ts": "0d86b7c2fcca45bc56f312922d47a18424a5b226386bf8abac2bc96d0af6381c",
+    "airgap/types.ts": "024edf006a22f6382c41fa4fd1bacfe6feda99087d801655da204e6313896eda",
+    "airgap/invokeV3.ts": "27eaec64c02950ab8719cbcfd156f119c3949e69783f57bf20f24c19f534c1b5",
     "airgap/message.ts": "041dbbfdddb5d360cc4a3d19451401a17a76f4f56069c60eefd6dd82d1fbcb19",
     "api/xverse/multisigReservedStarknetPayloads.ts": "2ae26041bd7e00e8132682836f28ed49ab45a101d7c6a8f5756abf87a17b46f8",
     "privacy/vault/memberEncryptionKeyPayload.ts": "4359666122cc51f57695bf6402733551543215b4e63b5a5cb181fe7cf413d51c",
@@ -17,8 +18,7 @@
     "airgap/snip12.ts": "172b0220d2479d2602609bf3e60204e89fab449b3dfd1b593dd13aceb7a23fe7",
     "airgap/outsideExecution.ts": "92e25d9322d444cdeabfa96c95998a5a37ecfb363c912495412bdf7697d0bd6b",
     "airgap/vaultPrivateKeyApproval.ts": "354b865ccf52232dad8859b08d18912c168a0363983858a8207f9f251e4a1b9c",
-    "airgap/index.ts": "1c6fa4f79df402171aa643400aa7ea68599bb5a0eebac8e1295f0a783c63c1fa",
-    "airgap/invokeV3.ts": "2454a8bd0cf7ac551c52967cfbbc27d5335cf4d6c6032b5f64e2bb06f483842c",
+    "airgap/index.ts": "af74f8072225d259bd3df5a7c59a5de298a940ad7d6e4be14d19b0167c8460b6",
     "airgap/vectors.json": "e0c1d358661679aecb8b2338053bf0203aaf7565b060ef653c4fbb26b332e6a5",
     "airgap/vectors.ts": "2cd4fc0147724770034cfc2c96809acc795d04fe24b52ed294a56f529a9bb0db",
     "LICENSE": "d13f7def8dfbcdb87f4136b0e725c1561993a822784c79ca407080ec58069b82"
