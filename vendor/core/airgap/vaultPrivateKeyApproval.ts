@@ -3,10 +3,12 @@ import {
   getVaultViewingKeyMessageHash,
   type VaultViewingKeyMessageParams,
 } from '../privacy/vault/vaultViewingKeyMessage';
-import { normalizeStarknetPublicKey } from '../starknet/multisig';
+import { normalizeStarknetPublicKey } from '../starknet/publicKey';
 import {
+  AIR_GAP_CHAIN_IDS,
   AIR_GAP_MAX_NODES,
   assertKeys,
+  formatFeltHash,
   invalid,
   quantityHex,
   readChainId,
@@ -29,8 +31,6 @@ export type AirGapVaultPrivateKeyApproval = {
 };
 
 type ApprovalInputs = VaultViewingKeyMessageParams & { signerPublicKey: string };
-const MAINNET = '0x534e5f4d41494e';
-const SEPOLIA = '0x534e5f5345504f4c4941';
 
 export function decodeAirGapVaultPrivateKeyApproval(value: unknown): AirGapVaultPrivateKeyApproval {
   return withDecodeError(() => {
@@ -60,7 +60,7 @@ function toWire(inputs: ApprovalInputs): AirGapEnvelope {
   return {
     v: '0x1',
     k: 'vaultPrivateKeyApproval',
-    ch: inputs.chainName === 'SN_MAIN' ? MAINNET : SEPOLIA,
+    ch: inputs.chainName === 'SN_MAIN' ? AIR_GAP_CHAIN_IDS.SN_MAIN : AIR_GAP_CHAIN_IDS.SN_SEPOLIA,
     a: quantityHex(inputs.vaultAddress),
     m: Array.from(inputs.memberPublicKeys, (key) => quantityHex(key)),
     s: quantityHex(inputs.signerPublicKey),
@@ -83,15 +83,15 @@ export function hashAirGapVaultPrivateKeyApproval(payload: AirGapVaultPrivateKey
     const validated = decodeAirGapVaultPrivateKeyApproval(
       toWire({
         ...payload,
-        chainName: chainId === MAINNET ? 'SN_MAIN' : 'SN_SEPOLIA',
+        chainName: chainId === AIR_GAP_CHAIN_IDS.SN_MAIN ? 'SN_MAIN' : 'SN_SEPOLIA',
       }),
     );
     const result = getVaultViewingKeyMessageHash({
-      chainName: validated.chainId === MAINNET ? 'SN_MAIN' : 'SN_SEPOLIA',
+      chainName: validated.chainId === AIR_GAP_CHAIN_IDS.SN_MAIN ? 'SN_MAIN' : 'SN_SEPOLIA',
       vaultAddress: validated.vaultAddress,
       memberPublicKeys: validated.memberPublicKeys,
       signerPublicKey: validated.signerPublicKey,
     });
-    return `0x${BigInt(result).toString(16).padStart(64, '0')}`;
+    return formatFeltHash(result);
   });
 }

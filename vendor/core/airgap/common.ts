@@ -1,3 +1,6 @@
+import type { ResourceBoundsBN } from 'starknet';
+import type { StarknetResourceBounds } from '../transactions/starknet/multisig/artifacts';
+
 export const AIR_GAP_PREFIX = 'XVAG:';
 export const AIR_GAP_MAX_JSON_BYTES = 64 * 1024;
 export const AIR_GAP_MAX_DEPTH = 32;
@@ -14,7 +17,60 @@ export class AirGapDecodeError extends Error {
 }
 
 export const FIELD_PRIME = (1n << 251n) + 17n * (1n << 192n) + 1n;
-export type AirGapChainId = '0x534e5f4d41494e' | '0x534e5f5345504f4c4941';
+export const AIR_GAP_CHAIN_IDS = Object.freeze({
+  SN_MAIN: '0x534e5f4d41494e',
+  SN_SEPOLIA: '0x534e5f5345504f4c4941',
+} as const);
+export type AirGapChainId = (typeof AIR_GAP_CHAIN_IDS)[keyof typeof AIR_GAP_CHAIN_IDS];
+
+// Resource pairs are [max_amount, max_price_per_unit], ordered L1 gas, L1 data gas, L2 gas.
+const RESOURCE_NAMES = ['l1_gas', 'l1_data_gas', 'l2_gas'] as const;
+
+export function readResourceBounds(value: unknown): StarknetResourceBounds {
+  if (!Array.isArray(value) || value.length !== 3) invalid();
+  const resourceBounds = {} as StarknetResourceBounds;
+  RESOURCE_NAMES.forEach((name, index) => {
+    const pair = value[index];
+    if (!Array.isArray(pair) || pair.length !== 2) invalid();
+    resourceBounds[name] = {
+      max_amount: readHex(pair[0], 1n << 64n),
+      max_price_per_unit: readHex(pair[1], 1n << 128n),
+    };
+  });
+  return resourceBounds;
+}
+
+export function encodeResourceBounds(bounds: StarknetResourceBounds): string[][] {
+  return RESOURCE_NAMES.map((name) => [
+    quantityHex(bounds[name].max_amount, 1n << 64n),
+    quantityHex(bounds[name].max_price_per_unit, 1n << 128n),
+  ]);
+}
+
+export function toResourceBoundsBN(bounds: StarknetResourceBounds): ResourceBoundsBN {
+  return Object.fromEntries(
+    RESOURCE_NAMES.map((name) => [
+      name,
+      { max_amount: BigInt(bounds[name].max_amount), max_price_per_unit: BigInt(bounds[name].max_price_per_unit) },
+    ]),
+  ) as ResourceBoundsBN;
+}
+
+export function formatFeltHash(value: string): string {
+  return `0x${BigInt(value).toString(16).padStart(64, '0')}`;
+}
+
+export function formatAirGapHash(hash: string): string {
+  if (typeof hash !== 'string') invalid();
+  const digits = hash.replace(/^0x/i, '');
+  if (digits.length < 1 || digits.length > 64 || /[^0-9a-f]/i.test(digits)) invalid();
+  return digits.padStart(64, '0').toUpperCase();
+}
+
+export function airGapHashGroups(hash: string): string[] {
+  const formatted = formatAirGapHash(hash);
+  return Array.from({ length: 16 }, (_, index) => formatted.slice(index * 4, index * 4 + 4));
+}
 
 export function invalid(): never {
   throw new AirGapDecodeError('invalid');
@@ -55,7 +111,7 @@ export function readEmptyArray(value: unknown): [] {
 
 export function readChainId(value: unknown): AirGapChainId {
   const chainId = readHex(value);
-  if (chainId !== '0x534e5f4d41494e' && chainId !== '0x534e5f5345504f4c4941') {
+  if (chainId !== AIR_GAP_CHAIN_IDS.SN_MAIN && chainId !== AIR_GAP_CHAIN_IDS.SN_SEPOLIA) {
     throw new AirGapDecodeError('unsupportedNetwork');
   }
   return chainId;

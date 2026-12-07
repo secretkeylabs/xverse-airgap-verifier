@@ -1,5 +1,5 @@
 import { constants, shortString, typedData, validateAndParseAddress, type TypedData } from 'starknet';
-import { normalizeStarknetPublicKey } from '../../starknet/multisig';
+import { normalizeStarknetPublicKey } from '../../starknet/publicKey';
 import { matchesSnip12DomainOrPrimaryType } from '../../starknet/snip12Domain';
 
 // FROZEN: the message and its felt spelling determine immutable vault viewing keys.

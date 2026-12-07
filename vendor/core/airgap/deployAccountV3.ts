@@ -1,16 +1,24 @@
-import { hash, type ResourceBoundsBN } from 'starknet';
-import type { StarknetDeployAccountArtifact, StarknetResourceBounds } from '../transactions/starknet/multisig/types';
+import { hash } from 'starknet';
+import type {
+  StarknetDeployAccountArtifact,
+  StarknetResourceBounds,
+} from '../transactions/starknet/multisig/artifacts';
 import {
   AIR_GAP_MAX_NODES,
   assertKeys,
   encodeDaMode,
+  encodeResourceBounds,
+  formatFeltHash,
   invalid,
   quantityHex,
   readChainId,
   readDaMode,
+  readEmptyArray,
   readFeltArray,
   readHex,
   readRecord,
+  readResourceBounds,
+  toResourceBoundsBN,
   withDecodeError,
   type AirGapChainId,
 } from './common';
@@ -26,12 +34,12 @@ export type AirGapDeployAccountV3 = {
   salt: string;
   chainId: AirGapChainId;
   version: '0x3';
-  nonce: string;
+  nonce: '0x0';
   resourceBounds: StarknetResourceBounds;
   tip: string;
   nonceDataAvailabilityMode: 'L1' | 'L2';
   feeDataAvailabilityMode: 'L1' | 'L2';
-  paymasterData: string[];
+  paymasterData: [];
 };
 
 type DeploymentFields = Omit<StarknetDeployAccountArtifact, 'txHashHex' | 'nonce' | 'paymasterData'> & {
@@ -39,8 +47,6 @@ type DeploymentFields = Omit<StarknetDeployAccountArtifact, 'txHashHex' | 'nonce
   paymasterData: readonly string[];
 };
 
-// Resource pairs are [max_amount, max_price_per_unit], ordered L1 gas, L1 data gas, L2 gas.
-const RESOURCE_NAMES = ['l1_gas', 'l1_data_gas', 'l2_gas'] as const;
 const WIRE_KEYS = ['v', 'k', 'a', 'cl', 'c', 's', 'ch', 'tv', 'n', 'r', 't', 'nd', 'fd', 'pm'];
 
 export function decodeAirGapDeployAccountV3(value: unknown): AirGapDeployAccountV3 {
@@ -48,17 +54,8 @@ export function decodeAirGapDeployAccountV3(value: unknown): AirGapDeployAccount
     const wire = readRecord(value);
     assertKeys(wire, WIRE_KEYS);
     if (readHex(wire.v) !== '0x1' || wire.k !== 'deployAccountV3' || readHex(wire.tv) !== '0x3') invalid();
-    if (!Array.isArray(wire.r) || wire.r.length !== 3) invalid();
-    const resourceBounds = {} as StarknetResourceBounds;
-    RESOURCE_NAMES.forEach((name, index) => {
-      const pair = (wire.r as unknown[])[index];
-      if (!Array.isArray(pair) || pair.length !== 2) invalid();
-      resourceBounds[name] = {
-        max_amount: readHex(pair[0], 1n << 64n),
-        max_price_per_unit: readHex(pair[1], 1n << 128n),
-      };
-    });
-    const payload: AirGapDeployAccountV3 = {
+    const resourceBounds = readResourceBounds(wire.r);
+    const payload: Omit<AirGapDeployAccountV3, 'nonce'> & { nonce: string } = {
       formatVersion: '0x1',
       kind: 'deployAccountV3',
       accountAddress: readHex(wire.a),
@@ -72,8 +69,9 @@ export function decodeAirGapDeployAccountV3(value: unknown): AirGapDeployAccount
       tip: readHex(wire.t, 1n << 64n),
       nonceDataAvailabilityMode: readDaMode(wire.nd),
       feeDataAvailabilityMode: readDaMode(wire.fd),
-      paymasterData: readFeltArray(wire.pm),
+      paymasterData: readEmptyArray(wire.pm),
     };
+    if (payload.nonce !== '0x0') invalid();
     const address = hash.calculateContractAddressFromHash(
       payload.salt,
       payload.classHash,
@@ -81,7 +79,7 @@ export function decodeAirGapDeployAccountV3(value: unknown): AirGapDeployAccount
       0,
     );
     if (BigInt(address) !== BigInt(payload.accountAddress)) invalid();
-    return payload;
+    return { ...payload, nonce: payload.nonce };
   });
 }
 
@@ -99,10 +97,7 @@ function toWire(payload: DeploymentFields): AirGapEnvelope {
     ch: quantityHex(payload.chainId),
     tv: payload.version,
     n: quantityHex(payload.nonce),
-    r: RESOURCE_NAMES.map((name) => [
-      quantityHex(payload.resourceBounds[name].max_amount, 1n << 64n),
-      quantityHex(payload.resourceBounds[name].max_price_per_unit, 1n << 128n),
-    ]),
+    r: encodeResourceBounds(payload.resourceBounds),
     t: quantityHex(payload.tip, 1n << 64n),
     nd: encodeDaMode(payload.nonceDataAvailabilityMode),
     fd: encodeDaMode(payload.feeDataAvailabilityMode),
@@ -123,15 +118,7 @@ export function hashAirGapDeployAccountV3(payload: AirGapDeployAccountV3): strin
   return withDecodeError(() => {
     if (payload.formatVersion !== '0x1' || payload.kind !== 'deployAccountV3') invalid();
     const validated = decodeAirGapDeployAccountV3(toWire(payload));
-    const resourceBounds = Object.fromEntries(
-      RESOURCE_NAMES.map((name) => [
-        name,
-        {
-          max_amount: BigInt(validated.resourceBounds[name].max_amount),
-          max_price_per_unit: BigInt(validated.resourceBounds[name].max_price_per_unit),
-        },
-      ]),
-    ) as ResourceBoundsBN;
+    const resourceBounds = toResourceBoundsBN(validated.resourceBounds);
     const result = hash.calculateDeployAccountTransactionHash({
       contractAddress: validated.accountAddress,
       classHash: validated.classHash,
@@ -146,6 +133,6 @@ export function hashAirGapDeployAccountV3(payload: AirGapDeployAccountV3): strin
       tip: BigInt(validated.tip),
       paymasterData: validated.paymasterData,
     });
-    return `0x${BigInt(result).toString(16).padStart(64, '0')}`;
+    return formatFeltHash(result);
   });
 }

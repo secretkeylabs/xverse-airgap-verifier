@@ -1,5 +1,6 @@
-import { encode, num, OutsideExecutionTypesV1, OutsideExecutionTypesV2, type Call, type TypedData } from 'starknet';
-import { feltValue } from './feltCompare';
+import type { TypedData } from '@starknet-io/types-js';
+import { encode, num, OutsideExecutionTypesV1, OutsideExecutionTypesV2, type Call } from 'starknet';
+import { feltValue } from './feltValue';
 
 export class OutsideExecutionShapeError extends Error {
   constructor(readonly detail: string) {
@@ -26,12 +27,16 @@ export interface ParsedOutsideExecution {
   executeBefore: bigint;
 }
 
+/** SNIP-9 declares both validity bounds as u128 (revision 1) — a larger value cannot be hashed as one. */
 const U128_MAX = (1n << 128n) - 1n;
 
+/** The Stark field prime: every hashed value must lie in `[0, P)`, or the hash itself is undefined. */
 const FIELD_PRIME = (1n << 251n) + 17n * (1n << 192n) + 1n;
 
 type TypeMember = { name: string; type: string };
 
+/** starknet.js's canonical type maps are mutable; snapshot at module load so nothing can later
+ * widen the schema this guard validates against. */
 const freezeSchema = (types: object): Record<string, TypeMember[]> => {
   const snapshot = JSON.parse(JSON.stringify(types)) as Record<string, TypeMember[]>;
   Object.values(snapshot).forEach((members) => {
@@ -41,6 +46,7 @@ const freezeSchema = (types: object): Record<string, TypeMember[]> => {
   return Object.freeze(snapshot);
 };
 
+/** Per-revision schema: the canonical `types` map plus the member names we read out of `message`. */
 const SCHEMAS = {
   '1': {
     types: freezeSchema(OutsideExecutionTypesV1),
@@ -81,6 +87,7 @@ export const OUTSIDE_EXECUTION_DOMAIN_NAME = 'Account.execute_from_outside';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Exact member-list equality, order included — SNIP-12 hashes members in declaration order. */
 const sameMembers = (actual: unknown, expected: readonly TypeMember[]): boolean => {
   if (!Array.isArray(actual) || actual.length !== expected.length) {
     return false;
@@ -91,6 +98,7 @@ const sameMembers = (actual: unknown, expected: readonly TypeMember[]): boolean 
   });
 };
 
+/** The revision whose canonical structs the typed data declares, or undefined for neither. */
 const matchRevision = (types: Record<string, unknown>): OutsideExecutionRevision | undefined => {
   for (const revision of ['2', '1'] as const) {
     const schema = SCHEMAS[revision];
@@ -108,6 +116,9 @@ const matchRevision = (types: Record<string, unknown>): OutsideExecutionRevision
   return undefined;
 };
 
+/** Normalized felt hex, or a refusal — every value the account hashes must be a felt in the Stark
+ * field. Every conversion or range failure is a shape refusal here: starknet.js would otherwise
+ * surface it as a raw error at hashing time, in privacy flows only after the proof and device work. */
 const requireFelt = (value: unknown, what: string): string => {
   let felt: bigint;
   try {
@@ -128,6 +139,7 @@ const requireFelt = (value: unknown, what: string): string => {
   return encode.sanitizeHex(num.toHex(felt));
 };
 
+/** Refuses unless the record's own keys are exactly `expected` — no extras, none missing. */
 const requireExactKeys = (record: Record<string, unknown>, expected: readonly string[], what: string): void => {
   const actual = Object.keys(record);
   const extra = actual.filter((key) => !expected.includes(key));
@@ -142,6 +154,8 @@ const requireExactKeys = (record: Record<string, unknown>, expected: readonly st
   }
 };
 
+/** The chain id hashes as a felt (revision 0) or short string (revision 1): a felt-parseable value,
+ * or a non-empty string of at most 31 ASCII characters that `encodeShortString` can encode. */
 const isHashableChainId = (value: unknown): boolean => {
   const felt = feltValue(value);
   if (felt !== undefined) {
@@ -157,8 +171,16 @@ const requireLength = (value: unknown, actualLength: number, what: string): void
   }
 };
 
+/** Mirrors starknet.js `isHex`, which decides how a SNIP-12 `selector` member is encoded. */
 const HEX_STRING = /^0[xX][0-9a-fA-F]*$/;
 
+/**
+ * A V2 `Selector` is a SNIP-12 `selector`, not a `felt`: starknet.js hashes a hex string as the
+ * felt it spells, but any other string as `getSelectorFromName(string)` — an entrypoint *name*. A
+ * decimal-form selector therefore reads as the transfer selector here while the signature commits
+ * to the hash of the digits, so the message the guard reports is not the one the signature
+ * authorizes. Only the hex form is accepted; V1 declares its selector as a felt and keeps felt rules.
+ */
 const requireHexSelector = (value: unknown, what: string): string => {
   if (typeof value !== 'string' || !HEX_STRING.test(value)) {
     return fail(`${what} is not a hex selector (SNIP-12 hashes a non-hex selector as an entrypoint name)`);

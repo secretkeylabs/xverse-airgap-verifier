@@ -1,4 +1,4 @@
-import type { StarknetResourceBounds } from '../transactions/starknet/multisig/types';
+import type { StarknetResourceBounds } from '../transactions/starknet/multisig/artifacts';
 import type { AirGapChainId } from './common';
 import type { AirGapDeployAccountV3 } from './deployAccountV3';
 import type { AirGapMessage } from './message';

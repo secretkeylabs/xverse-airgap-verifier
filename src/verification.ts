@@ -1,118 +1,188 @@
-import { AirGapDecodeError } from './airgap';
-import { decodeErrorMessage, formatAirGapHash, verifyScannedText, type ReadoutField } from './readout';
+import { AirGapDecodeError, airGapHashGroups, formatAirGapHash } from './airgap';
+import { COPY } from './copy';
+import { button, element, focus, warningIcon } from './dom';
+import { decodeErrorMessage, escapeDisplayText, verifyScannedText, type ReadoutField, type SignedReadout } from './readout';
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
+const COPY_FEEDBACK_MS = 2000;
+const PATH_LABEL_DEPTH = 2;
+const CAPPED_DEPTH = 3;
 
-function button(label: string, action: () => void) {
-  const node = element('button', label);
-  node.type = 'button';
-  node.addEventListener('click', action);
-  return node;
-}
-
-function fields(rows: ReadoutField[]) {
-  const list = element('dl');
-  for (const row of rows) list.append(element('dt', row.label), element('dd', row.value));
+function fields(rows: ReadoutField[], parentPath: number[] = []) {
+  const list = element('dl', undefined, parentPath.length >= CAPPED_DEPTH ? 'capped-depth' : undefined);
+  for (const [index, row] of rows.entries()) {
+    const path = [...parentPath, index + 1];
+    const term = element('dt');
+    term.dataset.fieldPath = path.join('.');
+    term.append(document.createTextNode(escapeDisplayText(row.label)));
+    if (parentPath.length >= PATH_LABEL_DEPTH) term.append(element('span', path.join('.'), 'field-path'));
+    const value = element('dd');
+    if (Array.isArray(row.value)) value.append(fields(row.value, path));
+    else {
+      const text = escapeDisplayText(row.value);
+      if (row.mono) value.classList.add('hex-value');
+      if (row.numeric) value.classList.add('numeric-value');
+      if (row.mono && text.includes('\n')) {
+        const lines = element('ul', undefined, 'hex-list');
+        lines.setAttribute('role', 'list');
+        for (const [lineIndex, line] of text.split('\n').entries()) {
+          if (lineIndex) lines.append(document.createTextNode('\n'));
+          lines.append(element('li', line));
+        }
+        value.append(lines);
+      } else if (row.placeholder) value.append(element('span', text, 'value-placeholder'));
+      else if (row.caution) value.append(element('span', text, 'unknown-token'));
+      else if (row.numeric && text.includes(' ')) {
+        const unitStart = text.indexOf(' ');
+        value.append(document.createTextNode(text.slice(0, unitStart)), element('span', text.slice(unitStart), 'numeric-unit'));
+      } else value.append(document.createTextNode(text));
+    }
+    list.append(term, value);
+  }
   return list;
 }
 
-function focus(node: HTMLElement) {
-  node.tabIndex = -1;
-  node.focus();
+function renderErrorView(container: HTMLElement, error: unknown) {
+  const message = element('p', decodeErrorMessage(error), 'error');
+  message.setAttribute('role', 'alert');
+  message.prepend(warningIcon());
+  container.append(element('h2', COPY.cannotVerify), message);
+  if (error instanceof AirGapDecodeError && error.code === 'newerVersion') {
+    container.append(element('p', 'Download the latest verifier from the Xverse release or support site on a connected device. Check its SHA-256 against both published channels on your offline device before opening it.'));
+  }
+  focus(message);
 }
 
-export function renderScannedCode(container: HTMLElement, scanned: string): void {
-  container.replaceChildren();
-  let result: ReturnType<typeof verifyScannedText>;
-  try {
-    result = verifyScannedText(scanned);
-  } catch (error) {
-    const message = element('p', decodeErrorMessage(error), 'error');
-    message.setAttribute('role', 'alert');
-    container.append(message);
-    if (error instanceof AirGapDecodeError && error.code === 'newerVersion') {
-      container.append(element('p', 'Download the latest verifier from the Xverse release or support site on a connected device. Check its SHA-256 against both published channels on your offline device before opening it.'));
-    }
-    focus(message);
-    return;
-  }
-
-  const { readout, network, payload } = result;
-  const hash = formatAirGapHash(result.hash);
-  const title = element('h2', readout.title);
-  const hashCard = element('section', undefined, 'hash-card');
-  const grid = element('ol', undefined, 'hash-grid');
-  // Keep each four-character group distinct in the reading order.
-  grid.setAttribute('role', 'list');
-  for (let offset = 0; offset < hash.length; offset += 4) {
-    grid.append(element('li', hash.slice(offset, offset + 4)));
-  }
+function createCopyButton(text: string) {
   const feedback = element('span', undefined, 'copy-status');
   feedback.setAttribute('role', 'status');
   feedback.setAttribute('aria-atomic', 'true');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let copying = false;
+  let generation = 0;
   let lastFeedback = '';
-  const copy = button('Copy hash', () => { void copyHash(); });
+  const node = button('Copy hash', () => { void copyHash(); }, 'secondary');
+  function clear() {
+    generation++;
+    clearTimeout(timer);
+    feedback.textContent = '';
+    feedback.className = 'copy-status';
+  }
   async function copyHash() {
     if (copying) return;
     copying = true;
+    const current = generation;
     clearTimeout(timer);
     let message: string;
+    let success = false;
     try {
-      await navigator.clipboard.writeText(hash);
+      await navigator.clipboard.writeText(text);
       message = 'Copied';
+      success = true;
     } catch {
       message = "Couldn't copy";
     } finally {
       copying = false;
     }
-    if (!copy.isConnected) return;
+    if (!node.isConnected || current !== generation) return;
     // VoiceOver can skip consecutive identical live-region messages.
     if (message === lastFeedback) message += '\u00a0';
     lastFeedback = message;
     feedback.textContent = message;
-    timer = setTimeout(() => { feedback.textContent = ''; }, 2000);
+    feedback.className = `copy-status ${success ? 'is-success' : 'is-error'}`;
+    timer = setTimeout(clear, COPY_FEEDBACK_MS);
   }
-  hashCard.append(
-    element('p', network, 'network'),
-    element('h3', readout.hashLabel),
-    grid,
-    element('p', 'Compare with your Ledger screen. Sign only if every character matches.'),
-    copy, feedback,
-  );
+  return { node, feedback, clear };
+}
 
+function renderHashCard(hash: string, network: SignedReadout['network'], hashLabel: string) {
+  const card = element('section', undefined, 'hash-card');
+  card.id = 'hash-card';
+  const heading = element('h3', escapeDisplayText(hashLabel));
+  heading.id = 'hash-heading';
+  card.setAttribute('aria-labelledby', heading.id);
+  const networkLabel = element('p', escapeDisplayText(network), 'network');
+  networkLabel.dataset.network = network;
+  const grid = element('ol', undefined, 'hash-grid');
+  // Keep each four-character group distinct in the reading order.
+  grid.setAttribute('role', 'list');
+  for (const group of airGapHashGroups(hash)) grid.append(element('li', group));
+  const copy = createCopyButton(hash);
+  card.append(
+    networkLabel, heading, grid,
+    element('p', 'Compare with your Ledger screen. Sign only if every character matches.'),
+    copy.node, copy.feedback,
+  );
+  return { card, clearFeedback: copy.clear };
+}
+
+function renderSignedDetails(readout: SignedReadout) {
   const details = element('section', undefined, 'signed-details');
-  details.append(element('h3', 'Signed details'), fields(readout.fields));
+  details.id = 'signed-details';
+  const heading = element('h3', 'Signed details');
+  heading.id = 'details-heading';
+  details.setAttribute('aria-labelledby', heading.id);
+  details.append(heading, fields(readout.fields.filter((row) => !row.disclosure)));
   if (readout.calls.length) {
     const calls = element('ol', undefined, 'calls');
-    for (const call of readout.calls) {
+    calls.setAttribute('role', 'list');
+    for (const [index, call] of readout.calls.entries()) {
       const item = element('li', undefined, 'call');
-      item.append(element('h4', call.action), fields(call.fields));
+      const header = element('div', undefined, 'call-header');
+      const number = element('span', `${index + 1}.`, 'call-index');
+      number.setAttribute('aria-hidden', 'true');
+      const title = element('h4', escapeDisplayText(call.action), `call-action ${call.caution ? 'is-caution' : 'is-neutral'}`);
+      header.append(number, title);
+      item.append(header, fields(call.fields));
       calls.append(item);
     }
     details.append(calls);
   }
-  if (readout.statement) details.append(element('p', readout.statement));
+  for (const row of readout.fields) {
+    if (!row.disclosure) continue;
+    const disclosure = element('details');
+    disclosure.append(element('summary', escapeDisplayText(row.label)));
+    disclosure.append(fields(row.value));
+    details.append(disclosure);
+  }
+  if (readout.statement) details.append(element('p', escapeDisplayText(readout.statement), 'info-callout'));
+  return details;
+}
 
-  const raw = button('Raw data', () => {
-    const rawTitle = element('h2', 'Raw data');
+export function renderScannedCode(container: HTMLElement, scanned: string, scanAnother?: HTMLButtonElement): (() => void) | undefined {
+  container.replaceChildren();
+  let result: ReturnType<typeof verifyScannedText>;
+  try {
+    result = verifyScannedText(scanned);
+  } catch (error) {
+    renderErrorView(container, error);
+    return;
+  }
+  const title = element('h2', escapeDisplayText(result.readout.title));
+  const { card, clearFeedback } = renderHashCard(formatAirGapHash(result.hash), result.readout.network, result.readout.hashLabel);
+  const details = renderSignedDetails(result.readout);
+  const actions = element('div', undefined, 'result-actions');
+  const raw = button(COPY.rawData, showRaw, 'secondary');
+  const back = button('Back', () => { showSummary(); raw.focus(); }, 'secondary');
+
+  function showSummary() {
+    actions.replaceChildren(raw);
+    if (scanAnother) actions.append(scanAnother);
+    container.replaceChildren(title, card, details, actions);
+  }
+  function showRaw() {
+    clearFeedback();
+    const rawTitle = element('h2', COPY.rawData);
     container.replaceChildren(
-      rawTitle,
-      element('p', 'The decoded payload, exactly as received.'),
-      element('pre', JSON.stringify(payload, null, 2)),
-      button('Back', () => {
-        container.replaceChildren(title, hashCard, details, raw);
-        raw.focus();
-      }),
+      rawTitle, back, element('p', COPY.rawSubtitle),
+      element('pre', escapeDisplayText(JSON.stringify(result.payload, null, 2))),
     );
+    if (scanAnother) {
+      actions.replaceChildren(scanAnother);
+      container.append(actions);
+    }
     focus(rawTitle);
-  });
-  container.append(title, hashCard, details, raw);
+  }
+  showSummary();
   focus(title);
+  return clearFeedback;
 }

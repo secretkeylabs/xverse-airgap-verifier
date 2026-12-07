@@ -68,7 +68,7 @@ try {
   assert.equal(hash, vector.expectedHash.slice(2).toUpperCase());
   await assertStorageEmpty();
   await page.getByRole('button', { name: 'Raw data', exact: true }).click();
-  assert.ok((await page.locator('pre').textContent()).includes('invokeV3'));
+  assert.ok((await page.locator('#scan-result pre').textContent()).includes('invokeV3'));
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   assert.equal((await page.locator('.hash-grid li').allTextContents()).join(''), hash);
 

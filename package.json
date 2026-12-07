@@ -1,6 +1,7 @@
 {
   "name": "xverse-airgap-verifier",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "packageManager": "npm@11.19.0",
@@ -12,6 +13,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run build && npm run test:artifact",
     "test": "vitest run",
     "test:artifact": "node scripts/smoke-artifact.mjs",
     "vendor:check": "node scripts/sync-airgap.mjs --check",

@@ -1,9 +1,10 @@
 import { typedData as snip12, type TypedData } from 'starknet';
-import { isReservedMultisigStarknetTypedData } from '../api/xverse/multisigReservedPayloads';
-import { OUTSIDE_EXECUTION_DOMAIN_NAME } from '../starknet/outsideExecution';
+import { isReservedMultisigStarknetTypedData } from '../api/xverse/multisigReservedStarknetPayloads';
+import { OUTSIDE_EXECUTION_DOMAIN_NAME } from '../starknet/outsideExecutionParser';
 import {
   AirGapDecodeError,
   assertKeys,
+  formatFeltHash,
   invalid,
   quantityHex,
   readHex,
@@ -24,29 +25,30 @@ export type AirGapMessage = {
   typedData: TypedData;
 };
 
+function readMessage(value: unknown): { payload: AirGapMessage; messageHash: string } {
+  const wire = readRecord(value);
+  assertKeys(wire, ['v', 'k', 'a', 'td']);
+  if (readHex(wire.v) !== '0x1' || wire.k !== 'message') invalid();
+  const payload: AirGapMessage = {
+    formatVersion: '0x1',
+    kind: 'message',
+    vaultAddress: readHex(wire.a),
+    ...readSnip12TypedData(wire.td),
+  };
+  const typedData = payload.typedData;
+  if (
+    isReservedMultisigStarknetTypedData(typedData) ||
+    typedData.primaryType === 'OutsideExecution' ||
+    typedData.domain.name === OUTSIDE_EXECUTION_DOMAIN_NAME ||
+    Object.hasOwn(typedData.types, 'OutsideExecution')
+  ) {
+    throw new AirGapDecodeError('unsupportedKind');
+  }
+  return { payload, messageHash: snip12.getMessageHash(typedData, payload.vaultAddress) };
+}
+
 export function decodeAirGapMessage(value: unknown): AirGapMessage {
-  return withDecodeError(() => {
-    const wire = readRecord(value);
-    assertKeys(wire, ['v', 'k', 'a', 'td']);
-    if (readHex(wire.v) !== '0x1' || wire.k !== 'message') invalid();
-    const payload: AirGapMessage = {
-      formatVersion: '0x1',
-      kind: 'message',
-      vaultAddress: readHex(wire.a),
-      ...readSnip12TypedData(wire.td),
-    };
-    const typedData = payload.typedData;
-    if (
-      isReservedMultisigStarknetTypedData(typedData) ||
-      typedData.primaryType === 'OutsideExecution' ||
-      typedData.domain.name === OUTSIDE_EXECUTION_DOMAIN_NAME ||
-      Object.hasOwn(typedData.types, 'OutsideExecution')
-    ) {
-      throw new AirGapDecodeError('unsupportedKind');
-    }
-    snip12.getMessageHash(typedData, payload.vaultAddress);
-    return payload;
-  });
+  return withDecodeError(() => readMessage(value).payload);
 }
 
 /** Accepts an artifact's context, but never serializes or trusts its cached hash. */
@@ -68,14 +70,13 @@ export function encodeAirGapMessage(input: {
 export function hashAirGapMessage(payload: AirGapMessage): string {
   return withDecodeError(() => {
     if (payload.formatVersion !== '0x1' || payload.kind !== 'message') invalid();
-    const decoded = decodeAirGapMessage({
+    const { payload: decoded, messageHash } = readMessage({
       v: '0x1',
       k: 'message',
       a: quantityHex(payload.vaultAddress),
       td: payload.typedData,
     });
     if (payload.chainId !== decoded.chainId || payload.revision !== decoded.revision) invalid();
-    const result = snip12.getMessageHash(decoded.typedData, decoded.vaultAddress);
-    return `0x${BigInt(result).toString(16).padStart(64, '0')}`;
+    return formatFeltHash(messageHash);
   });
 }

@@ -1,18 +1,21 @@
 import { AirGapDecodeError } from './common';
-import { decodeAirGapDeployAccountV3 } from './deployAccountV3';
+import { decodeAirGapDeployAccountV3, hashAirGapDeployAccountV3 } from './deployAccountV3';
 import { decodeAirGapEnvelope } from './envelope';
-import { decodeAirGapInvokeV3 } from './invokeV3';
-import { decodeAirGapMessage } from './message';
-import { decodeAirGapOutsideExecution } from './outsideExecution';
+import { decodeAirGapInvokeV3, hashAirGapInvokeV3 } from './invokeV3';
+import { decodeAirGapMessage, hashAirGapMessage } from './message';
+import { decodeAirGapOutsideExecution, hashAirGapOutsideExecution } from './outsideExecution';
 import type { AirGapPayload } from './types';
-import { decodeAirGapVaultPrivateKeyApproval } from './vaultPrivateKeyApproval';
+import { decodeAirGapVaultPrivateKeyApproval, hashAirGapVaultPrivateKeyApproval } from './vaultPrivateKeyApproval';
 
 export {
+  AIR_GAP_CHAIN_IDS,
   AIR_GAP_MAX_DEPTH,
   AIR_GAP_MAX_JSON_BYTES,
   AIR_GAP_MAX_NODES,
   AIR_GAP_PREFIX,
   AirGapDecodeError,
+  airGapHashGroups,
+  formatAirGapHash,
   type AirGapDecodeErrorCode,
 } from './common';
 export type { AirGapChainId } from './common';
@@ -47,5 +50,20 @@ export function decodeAirGapPayload(scanned: string): AirGapPayload {
       return decodeAirGapVaultPrivateKeyApproval(wire);
     default:
       throw new AirGapDecodeError('unsupportedKind');
+  }
+}
+
+export function hashAirGapPayload(payload: AirGapPayload): string {
+  switch (payload.kind) {
+    case 'invokeV3':
+      return hashAirGapInvokeV3(payload);
+    case 'outsideExecution':
+      return hashAirGapOutsideExecution(payload);
+    case 'deployAccountV3':
+      return hashAirGapDeployAccountV3(payload);
+    case 'message':
+      return hashAirGapMessage(payload);
+    case 'vaultPrivateKeyApproval':
+      return hashAirGapVaultPrivateKeyApproval(payload);
   }
 }

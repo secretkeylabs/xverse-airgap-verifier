@@ -1,4 +1,4 @@
-import type { AirGapChainId } from './airgap';
+import { AIR_GAP_CHAIN_IDS, type AirGapChainId } from './airgap';
 
 export type TokenMetadata = Readonly<{
   chainId: AirGapChainId;
@@ -7,8 +7,7 @@ export type TokenMetadata = Readonly<{
   decimals: number;
 }>;
 
-const MAINNET = '0x534e5f4d41494e';
-const SEPOLIA = '0x534e5f5345504f4c4941';
+const { SN_MAIN: MAINNET, SN_SEPOLIA: SEPOLIA } = AIR_GAP_CHAIN_IDS;
 
 // Starkgate deployments: https://github.com/starknet-io/starknet-addresses/tree/master/bridged_tokens
 // Native USDC: https://developers.circle.com/stablecoins/usdc-contract-addresses
