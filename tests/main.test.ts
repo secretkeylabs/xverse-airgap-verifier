@@ -72,7 +72,7 @@ describe('verifier shell', () => {
     ['insecure', 'The camera needs a secure page. Open this file directly, or over HTTPS.', false],
     ['unavailable', 'This browser cannot access a camera.', false],
     ['denied', 'Allow camera access', true],
-    ['missing', 'No camera found. Use a device with a camera.', false],
+    ['missing', 'No camera found. Connect a camera and try again.', true],
     ['interrupted', 'Camera disconnected. Check the camera and try again.', true],
     ['failed', "Couldn't start the camera. Close other apps using it and try again.", true],
   ] as const)('explains %s with its required recovery action', (state, message, retry) => {

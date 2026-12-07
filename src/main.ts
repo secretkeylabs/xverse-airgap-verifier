@@ -20,7 +20,7 @@ const CAMERA_STATE_VIEW: Record<Exclude<CameraState, 'complete'>, {
   insecure: { heading: COPY.cameraUnavailable, message: 'The camera needs a secure page. Open this file directly, or over HTTPS.', role: 'alert' },
   unavailable: { heading: COPY.cameraUnavailable, message: 'This browser cannot access a camera. Open this file in current desktop Chrome, Firefox or Safari.', role: 'alert' },
   denied: { heading: COPY.cameraAccessNeeded, message: 'Allow camera access for this page in your browser settings, then try again. Check camera permissions in your system settings too.', role: 'alert', action: COPY.tryAgain },
-  missing: { heading: COPY.cameraUnavailable, message: 'No camera found. Use a device with a camera.', role: 'alert' },
+  missing: { heading: COPY.cameraUnavailable, message: 'No camera found. Connect a camera and try again.', role: 'alert', action: COPY.tryAgain },
   interrupted: { heading: COPY.cameraUnavailable, message: COPY.cameraInterrupted, role: 'alert', action: COPY.tryAgain },
   failed: { heading: COPY.cameraUnavailable, message: "Couldn't start the camera. Close other apps using it and try again.", role: 'alert', action: COPY.tryAgain },
   'scan-error': { heading: COPY.cannotVerify, message: COPY.unreadableCode, role: 'alert', action: COPY.scanAnother },
