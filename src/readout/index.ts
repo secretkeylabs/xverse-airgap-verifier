@@ -178,7 +178,9 @@ function messageField(label: string, value: unknown): ReadoutField {
   if (value === '') return { label, value: '(empty)', placeholder: true };
   if (Array.isArray(value) && value.length === 0) return { label, value: '(empty)', placeholder: true };
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
-    return { label, value: Object.entries(value).map(([key, child]) => messageField(escapeDisplayText(JSON.stringify(key)), child)) };
+    return { label, value: Object.entries(value).map(([key, child]) => messageField(
+      escapeDisplayText(Array.isArray(value) ? `[${key}]` : JSON.stringify(key)), child,
+    )) };
   }
   return { label, value: escapeDisplayText(JSON.stringify(value)),
     ...(typeof value === 'string' && /^0x[\da-f]+$/i.test(value) ? { mono: true as const } : {}),

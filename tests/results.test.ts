@@ -115,6 +115,45 @@ describe('verification results', () => {
     expect(JSON.parse(document.querySelector('pre')!.textContent)).toEqual(payload);
   });
 
+  it.each([0, 5])('distinguishes array indexes and numeric struct members at nesting depth %i', (depth) => {
+    const payload = decodeAirGapPayload(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
+    if (payload.kind !== 'message') throw new Error('Expected message');
+    payload.typedData.types.Numeric = [{ name: '0', type: 'string' }, { name: '1', type: 'string' }];
+    payload.typedData.types.Container = [{ name: 'items', type: 'string*' }];
+    payload.typedData.types.Request = [
+      { name: 'items', type: 'string*' }, { name: 'numeric', type: 'Numeric' },
+      { name: 'structs', type: 'Numeric*' }, { name: 'nested', type: 'Container' },
+    ];
+    payload.typedData.message = {
+      items: ['a', 'b'], numeric: { '0': 'a', '1': 'b' },
+      structs: [{ '0': 'a', '1': 'b' }], nested: { items: ['a', 'b'] },
+    };
+    for (let level = 0; level < depth; level++) {
+      payload.typedData.types[`Level${level}`] = [{ name: 'next', type: payload.typedData.primaryType }];
+      payload.typedData.primaryType = `Level${level}`;
+      payload.typedData.message = { next: payload.typedData.message };
+    }
+    const expectedHash = hashAirGapPayload(payload);
+    const code = encodeAirGapMessage(payload);
+    scan(code);
+    const message = [...document.querySelectorAll('dt')].find((node) => node.textContent === 'Message')!.nextElementSibling!;
+    const terms = [...message.querySelectorAll('dt')].slice(depth);
+    expect(terms.map((term) => term.firstChild!.textContent)).toEqual([
+      '"items"', '[0]', '[1]', '"numeric"', '"0"', '"1"',
+      '"structs"', '[0]', '"0"', '"1"', '"nested"', '"items"', '[0]', '[1]',
+    ]);
+    expect(terms.filter((term) => !term.nextElementSibling!.querySelector('dl'))
+      .map((term) => term.nextElementSibling!.textContent)).toEqual([
+      '"a"', '"b"', '"a"', '"b"', '"a"', '"b"', '"a"', '"b"',
+    ]);
+    if (depth) for (const term of terms) {
+      expect(term.closest('.capped-depth')).not.toBeNull();
+      expect(term.querySelector('.field-path')!.textContent).toBe(term.getAttribute('data-field-path'));
+    }
+    expect(document.querySelector('.hash-grid')!.textContent).toBe(formatAirGapHash(expectedHash));
+    expect(verifyScannedText(code)).toMatchObject({ payload, hash: expectedHash });
+  });
+
   it('keeps deep hierarchy explicit with numbered paths and complete sibling leaf values', () => {
     const payload = decodeAirGapPayload(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
     if (payload.kind !== 'message') throw new Error('Expected message');

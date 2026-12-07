@@ -61,8 +61,9 @@ function expectTree(field: ReadoutField, expected: unknown) {
   if (expected !== null && typeof expected === 'object' && Object.keys(expected).length) {
     expect(Array.isArray(field.value)).toBe(true);
     const children = field.value as ReadoutField[];
-    expect(children.map((child) => child.label)).toEqual(Object.keys(expected).map((name) => JSON.stringify(name)));
-    for (const [label, child] of Object.entries(expected)) expectTree(row(children, JSON.stringify(label)), child);
+    const labels = Object.keys(expected).map((name) => Array.isArray(expected) ? `[${name}]` : JSON.stringify(name));
+    expect(children.map((child) => child.label)).toEqual(labels);
+    for (const [index, child] of Object.values(expected).entries()) expectTree(row(children, labels[index]), child);
   } else {
     expect(field.value).toBe(expected === '' || Array.isArray(expected) ? '(empty)' : JSON.stringify(expected));
     expect(Boolean(field.placeholder)).toBe(expected === '' || Array.isArray(expected));
