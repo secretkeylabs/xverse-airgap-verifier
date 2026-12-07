@@ -287,7 +287,7 @@ describe('verification results', () => {
     raw.click();
     expect(document.querySelector('#scan-result h2')!.textContent).toBe('Raw data');
     expect(document.activeElement).toBe(document.querySelector('#scan-result h2'));
-    expect(document.body.textContent).toContain('The decoded payload, exactly as received.');
+    expect(document.body.textContent).toContain('The decoded payload, normalized for hashing.');
     expect(document.querySelector('#scan-result pre')!.textContent).toBe(JSON.stringify(decodeAirGapPayload(vectors.valid[0].encoded), null, 2));
     expect(document.querySelector('.hash-card')).toBeNull();
     const back = button('Back');

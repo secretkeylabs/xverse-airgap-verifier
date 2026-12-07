@@ -23,6 +23,6 @@ export const COPY = {
   scanAnother: 'Scan another',
   tryAgain: 'Try again',
   rawData: 'Raw data',
-  rawSubtitle: 'The decoded payload, exactly as received.',
+  rawSubtitle: 'The decoded payload, normalized for hashing.',
   unknownToken: 'Unknown token',
 } as const;
