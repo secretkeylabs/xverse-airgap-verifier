@@ -93,14 +93,19 @@ const SCALARS = new Set([
 ]);
 const SPECIAL_TYPES = new Set(['enum', 'merkletree', ...SCALARS]);
 
+function assertDisplayableText(value: string): void {
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(value)) invalid();
+}
+
 function nameString(value: unknown): string {
   if (
     typeof value !== 'string' ||
     value.length === 0 ||
-    /["\\,:()*]|\p{Cs}/u.test(value) ||
+    /["\\,:()*]/.test(value) ||
     Object.hasOwn(Object.prototype, value)
   )
     invalid();
+  assertDisplayableText(value);
   return value;
 }
 
@@ -192,37 +197,43 @@ function validateTypeGraph(schema: Snip12Schema): void {
   Object.keys(schema.types).forEach((type) => checkType(context, type, 0, schema.enumTypes.has(type)));
 }
 
-function validateScalarValue(type: string, value: unknown): void {
+function validateScalarValue(type: string, value: unknown, revision: '0' | '1'): void {
   if (type.startsWith('(')) invalid();
   if (type === 'bool') {
     if (typeof value !== 'boolean') invalid();
     return;
   }
   if (type === 'string') {
-    if (
-      typeof value !== 'string' ||
-      Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)
-    )
-      invalid();
-    return;
+    if (typeof value !== 'string') invalid();
+    assertDisplayableText(value);
+    if (revision === '1') return;
+    type = 'felt';
   }
   if (typeof value !== 'string' && typeof value !== 'number') invalid();
   const text = String(value);
   if (type === 'selector' && !/^0[xX]/.test(text)) {
-    if (typeof value !== 'string' || value.length === 0 || /\p{Cs}/u.test(value)) invalid();
+    if (typeof value !== 'string' || value.length === 0) invalid();
+    assertDisplayableText(value);
     return;
   }
   if (type === 'felt' || type === 'shortstring' || (type === 'selector' && /^0[xX]/.test(text))) {
     if (!/^(?:0[xX][0-9a-fA-F]+|[0-9]+)$/.test(text)) {
       if (
         type === 'selector' ||
+        /^0[xX]/.test(text) ||
         typeof value !== 'string' ||
         value.length === 0 ||
         value.length > 31 ||
         Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) >= 0x7f)
       )
         invalid();
-      return;
+      // starknet.js tries BigInt before encoding short-string text.
+      try {
+        BigInt(text);
+      } catch {
+        return;
+      }
+      invalid();
     }
     quantityHex(text.replace(/^0X/, '0x'));
     return;
@@ -272,7 +283,7 @@ function validateTypedValue(
     subtypes.forEach((subtype, index) => validateTypedValue(schema, subtype, tuple[index], depth + 1));
     return;
   }
-  validateScalarValue(type, value);
+  validateScalarValue(type, value, revision);
 }
 
 /** Validates the carried schema and every displayed value, including fields the SDK would ignore. */

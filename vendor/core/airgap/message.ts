@@ -1,6 +1,7 @@
-import { typedData as snip12, type TypedData } from 'starknet';
+import { shortString, typedData as snip12, type TypedData } from 'starknet';
 import { isReservedMultisigStarknetTypedData } from '../api/xverse/multisigReservedStarknetPayloads';
 import { OUTSIDE_EXECUTION_DOMAIN_NAME } from '../starknet/outsideExecutionParser';
+import { matchesSnip12DomainOrPrimaryType } from '../starknet/snip12Domain';
 import {
   AirGapDecodeError,
   assertKeys,
@@ -15,6 +16,8 @@ import {
 import { encodeAirGapEnvelope } from './envelope';
 import { readSnip12ChainId, readSnip12TypedData } from './snip12';
 import type { AirGapEnvelope } from './types';
+
+const OUTSIDE_EXECUTION_DOMAIN_FELT = BigInt(shortString.encodeShortString(OUTSIDE_EXECUTION_DOMAIN_NAME));
 
 export type AirGapMessage = {
   formatVersion: '0x1';
@@ -38,8 +41,7 @@ function readMessage(value: unknown): { payload: AirGapMessage; messageHash: str
   const typedData = payload.typedData;
   if (
     isReservedMultisigStarknetTypedData(typedData) ||
-    typedData.primaryType === 'OutsideExecution' ||
-    typedData.domain.name === OUTSIDE_EXECUTION_DOMAIN_NAME ||
+    matchesSnip12DomainOrPrimaryType(typedData, OUTSIDE_EXECUTION_DOMAIN_FELT, 'OutsideExecution') ||
     Object.hasOwn(typedData.types, 'OutsideExecution')
   ) {
     throw new AirGapDecodeError('unsupportedKind');

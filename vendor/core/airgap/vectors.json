@@ -1187,6 +1187,16 @@
       "id": "message-ill-formed-name",
       "encoded": "XVAG:hZE7bsMwDIbv8s8a3HQptBVohwB9Ac7WBoVQs4mQSg4o2ahh6GhFj5QrhI5j5zEkk0jq489Xixoa2e8NFFZiOQrBLEg808cnt2LHArpFbNYUOiOPhlee4kPpjPXQ7y28cSQJu0d4IcULy5JjiGz9AkmNUE0cbOmvcl9LUZ8WVzmm2l4QnCs8n7VpXFn5+FEVd1l2yPqmn3is21Ob/79zZJ4U1myd4WbWx3cFFIr9QkaJGZMJFTfyN0yt0e16mE0jf/nMH99en6b3Eh5H6SipMpxDFE967kUODWpMkFLaAg==",
       "error": "invalid"
+    },
+    {
+      "id": "message-bidi-member-name",
+      "encoded": "XVAG:jVLbasJAEP0VmadaAjWWlhJUKNgHobSl+qZSlmSSLCa7dndjFQn0i/pR/ZLO5qILQnVfdi5nz5yZ2T1sIIDe1gcPVmTlqDVLkDxWx/u3ZJsIgj2Y3Rq1NaaGqZVAM5Y54wKC+R4Ey5EeVBfhCUmeTqUy2iguEii9A2iDSnMpzuLClNgn0Vmcwg3/h3DpwTt+FqiNqzRCw3imj2/GTcAhZrkshDlCiv7dvZvnBvNThuuqZEvnlDS4Nb/fP47Mk1aEFKEzwBgzQ2ylB2vFc6Z2szre9uNB1KzgwDBTyHShdpRr5xyA3W47zQCmLx/Tp7fX58kjhQ/Dsygq1H4AYmxHZMkrXfZDPPSc4/uud8mxvTVjCGCgQ8XXZsQyVOZqATKOMy5wAd3BTZMa8DzpaBUOtx0pUCmphjXa746s3GZFJDGTX5XA+MwhBSlP0suwVKFecjBflmX5Bw==",
+      "error": "invalid"
+    },
+    {
+      "id": "message-bidi-string-value",
+      "encoded": "XVAG:jVLBasMwDP0XHUcObcfG8G3QHQpjG0tvpQzTqIlpYne2kzWEwL5oH7UvmZzEqaGw1JdI8tN78lMaqIDB7DSHCA4UFWgMT5Ey3tcXtxTbBFgDtj6icUFsuT5ItEtVcCGBbRqQvEBq6D6EJyRlJlPaGquFTKGNRlCF2gglJ3G7jNhXySROYyX+IdxG8I6fJRobTpqg5SI3557lUAiIeaFKac+QcnF3H94Li8Ulw00n6ekCSYungOzyHVLJXeDeHnNLVG0ERy0Krut1X/ePiSAZ/B8Z1hq5KXVNd95kBm613koG8ctH/PT2+rx6pPLonEORkN8+MXp/3N7d3AwyzHP1+/1Dff2k7v94mAVnPg+za44THVwmoVx9daT7iUMTZCLNrsOSQr8nttm2bfsH",
+      "error": "invalid"
     }
   ]
 }

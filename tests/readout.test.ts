@@ -326,9 +326,7 @@ describe('kind-specific signed readouts', () => {
   });
 
   it.each([
-    ['\u202E\u200B\uFEFF\uFE0F\u{E0001}', '\\u{202E}\\u{200B}\\u{FEFF}\\u{FE0F}\\u{E0001}'],
-    ['\u2028', '\\u{2028}'],
-    ['\u2029', '\\u{2029}'],
+    ['\uFE0F', '\\u{FE0F}'],
   ])('escapes signed type names, selectors and message values as %j → %s without changing the hash', (controls, escaped) => {
     const vector = vectors.valid.find((vector) => vector.id === 'message-sepolia')!;
     const payload = decodeAirGapPayload(vector.encoded);
@@ -355,21 +353,35 @@ describe('kind-specific signed readouts', () => {
     expect(result.hash).toBe(expectedHash);
   });
 
-  it.each([
-    ['\t', '\\t'], ['\n', '\\n'], ['\r', '\\r'], ['\u0000', '\\u0000'], ['\u001F', '\\u001f'],
-    ['\u007F', '\\u{7F}'], ['\u0085', '\\u{85}'],
-  ])('escapes the primary-type control %j as %s without adding quotes or changing the hash', (control, escaped) => {
+  it.each(
+    [
+      '\t', '\n', '\r', '\u0000', '\u001F', '\u007F', '\u0085',
+      '\u202E', '\u200B', '\uFEFF', '\u{E0001}', '\u2028', '\u2029',
+    ].flatMap((control) => ['primary type', 'member name', 'selector', 'string value'].map((field) => [control, field])),
+  )('refuses %j in a signed %s before producing a readout or hash', (control, field) => {
     const vector = vectors.valid.find((vector) => vector.id === 'message-sepolia')!;
     const payload = decodeAirGapPayload(vector.encoded);
     if (payload.kind !== 'message') throw new Error('Expected message');
-    const primaryType = `Request${control}Name`;
-    payload.typedData.types[primaryType] = payload.typedData.types.Request;
-    payload.typedData.primaryType = primaryType;
-    const expectedHash = hashAirGapPayload(payload);
-    const result = verifyScannedText(encodeAirGapMessage(payload));
-    expect(value(result.readout.fields, 'Primary type')).toBe(`Request${escaped}Name`);
-    expect(result.payload).toEqual(payload);
-    expect(result.hash).toBe(expectedHash);
+    payload.typedData.types.Request = [{ name: 'text', type: 'string' }, { name: 'entrypoint', type: 'selector' }];
+    payload.typedData.message = { text: 'Pay', entrypoint: 'approve' };
+    if (field === 'primary type') {
+      payload.typedData.primaryType = `Request${control}Name`;
+      payload.typedData.types[payload.typedData.primaryType] = payload.typedData.types.Request;
+    } else if (field === 'member name') {
+      payload.typedData.types.Request[0].name = `text${control}Name`;
+      payload.typedData.message = { [`text${control}Name`]: 'Pay', entrypoint: 'approve' };
+    } else if (field === 'selector') {
+      payload.typedData.message = { ...payload.typedData.message, entrypoint: `approve${control}` };
+    } else {
+      payload.typedData.message = { ...payload.typedData.message, text: `Pay${control}now` };
+    }
+    const refusal = expect.objectContaining({ code: 'invalid' });
+    expect(() => encodeAirGapMessage(payload)).toThrow(refusal);
+    expect(() => hashAirGapPayload(payload)).toThrow(refusal);
+    // Raw envelopes must exercise the scanner boundary without passing through the guarded encoder.
+    const scanned = encode({ v: '0x1', k: 'message', a: payload.vaultAddress, td: payload.typedData });
+    expect(() => verifyScannedText(scanned)).toThrow(AirGapDecodeError);
+    expect(() => verifyScannedText(scanned)).toThrow(refusal);
   });
 
   it('includes all signed custom type definitions reached through enum variants and tuple members', () => {

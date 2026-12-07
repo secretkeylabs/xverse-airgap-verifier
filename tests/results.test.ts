@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { deflateSync, strToU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeAirGapPayload, encodeAirGapMessage, formatAirGapHash, hashAirGapPayload } from '../src/airgap';
 import { type ReadoutField, verifyScannedText } from '../src/readout';
@@ -299,9 +300,7 @@ describe('verification results', () => {
   });
 
   it.each([
-    ['\u202E\u200B', '\\u{202E}\\u{200B}'],
-    ['\u2028', '\\u{2028}'],
-    ['\u2029', '\\u{2029}'],
+    ['\uFE0F', '\\u{FE0F}'],
   ])('shows hostile message strings and escaped controls %j as plain text in both views', (controls, escaped) => {
     const payload = decodeAirGapPayload(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
     if (payload.kind !== 'message') throw new Error('Expected message');
@@ -327,6 +326,31 @@ describe('verification results', () => {
     button('Back').click();
     button('Scan another').click();
     expect(document.body.textContent).not.toContain(hostile);
+  });
+
+  it.each(['\u202E\u200B', '\u2028', '\u2029'])('refuses message controls %j without exposing signed details or raw data', (controls) => {
+    const payload = decodeAirGapPayload(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
+    if (payload.kind !== 'message') throw new Error('Expected message');
+    const hostile = '<img src=x onerror=alert(1)><script>window.injected=true</script>';
+    payload.typedData.types.Request.push({ name: 'entrypoint', type: 'selector' });
+    payload.typedData.message = {
+      ...payload.typedData.message,
+      items: [{ text: hostile, nonce: '0x1' }],
+      entrypoint: `approve${controls}`,
+    };
+    const wire = { v: '0x1', k: 'message', a: payload.vaultAddress, td: payload.typedData };
+    scan(`XVAG:${Buffer.from(deflateSync(strToU8(JSON.stringify(wire)))).toString('base64')}`);
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toBe("Couldn't read this code. Try again.");
+    expect(document.activeElement).toBe(alert);
+    expect(document.querySelector('#scan-result h2')!.textContent).toBe("Can't verify this code");
+    expect(document.querySelector('.hash-card, .signed-details, pre')).toBeNull();
+    expect([...document.querySelectorAll('button')].map((node) => node.textContent)).not.toContain('Raw data');
+    expect(document.querySelector('#scan-result img, #scan-result script')).toBeNull();
+    expect(document.body.textContent).not.toContain(hostile);
+    expect(document.querySelector('#scan-result')!.textContent).not.toMatch(/[\u202E\u200B\u2028\u2029]/u);
+    button('Scan another').click();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('keeps empty values and literal (empty) strings distinct in signed details and raw data', () => {
