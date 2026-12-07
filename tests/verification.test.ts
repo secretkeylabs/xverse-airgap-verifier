@@ -19,10 +19,6 @@ function encode(payload: AirGapPayload): string {
     case 'invokeV3':
       return encodeAirGapInvokeV3({
         ...payload,
-        chain: 'starknet',
-        signingMode: 'native-frozen-hash',
-        needsDeploy: false,
-        txHashHex: 'ignored',
         calls: payload.calls.map((call) => ({
           ...call,
           entrypoint: 'transfer',

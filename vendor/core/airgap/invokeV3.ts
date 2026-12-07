@@ -1,6 +1,7 @@
 import { hash } from 'starknet';
-import type { StarknetInvokeArtifact } from '../transactions/starknet/multisig/artifacts';
+import type { StarknetMultisigCall, StarknetResourceBounds } from '../transactions/starknet/multisig/artifacts';
 import {
+  AIR_GAP_MAX_NODES,
   assertKeys,
   encodeDaMode,
   encodeResourceBounds,
@@ -16,9 +17,28 @@ import {
   readResourceBounds,
   toResourceBoundsBN,
   withDecodeError,
+  type AirGapChainId,
 } from './common';
 import { encodeAirGapEnvelope } from './envelope';
-import type { AirGapCall, AirGapEnvelope, AirGapInvokeV3 } from './types';
+import type { AirGapCall, AirGapEnvelope } from './types';
+
+export type AirGapInvokeV3 = {
+  formatVersion: '0x1';
+  kind: 'invokeV3';
+  accountAddress: string;
+  executeCalldata: string[];
+  nonce: string;
+  resourceBounds: StarknetResourceBounds;
+  tip: string;
+  chainId: AirGapChainId;
+  version: '0x3';
+  nonceDataAvailabilityMode: 'L1' | 'L2';
+  feeDataAvailabilityMode: 'L1' | 'L2';
+  paymasterData: [];
+  accountDeploymentData: [];
+  proofFacts: [];
+  calls: AirGapCall[];
+};
 
 const WIRE_KEYS = ['v', 'k', 'a', 'c', 'n', 'r', 't', 'ch', 'tv', 'nd', 'fd', 'pm', 'ad', 'pf'];
 
@@ -68,7 +88,12 @@ export function decodeAirGapInvokeV3(value: unknown): AirGapInvokeV3 {
 
 type InvokeFields = Omit<AirGapInvokeV3, 'formatVersion' | 'kind' | 'calls' | 'chainId'> & { chainId: string };
 
+export type AirGapInvokeV3Input = InvokeFields & {
+  calls: StarknetMultisigCall[];
+};
+
 function toWire(payload: InvokeFields): AirGapEnvelope {
+  if (!Array.isArray(payload.executeCalldata) || payload.executeCalldata.length > AIR_GAP_MAX_NODES) invalid();
   return {
     v: '0x1',
     k: 'invokeV3',
@@ -103,11 +128,11 @@ function assertCallsEqual(actual: AirGapCall[], expected: AirGapCall[]): void {
 }
 
 /** Encodes only signed fields after checking the readable calls against Cairo 1 calldata. */
-export function encodeAirGapInvokeV3(artifact: StarknetInvokeArtifact): string {
+export function encodeAirGapInvokeV3(artifact: AirGapInvokeV3Input): string {
   return withDecodeError(() => {
     const wire = toWire(artifact);
     const decoded = decodeAirGapInvokeV3(wire);
-    if (!Array.isArray(artifact.calls)) invalid();
+    if (!Array.isArray(artifact.calls) || artifact.calls.length !== decoded.calls.length) invalid();
     const calls = Array.from(artifact.calls, (call) => {
       if (typeof call.entrypoint !== 'string' || call.entrypoint.trim() === '') invalid();
       return {

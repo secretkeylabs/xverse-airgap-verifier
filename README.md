@@ -71,7 +71,7 @@ Import from `src/airgap.ts`. `verifyAirGapCode(scanned)` returns `{ payload, has
 
 ## Pinned source and synchronization
 
-`vendor/core` is generated from core commit `fce0cde8a6909b2bb65f4ec6d3b31b964529a481`. No sibling checkout is used for installation, tests or bundling. All `airgap` sources and the complete `vectors.json` corpus are copied byte-for-byte. The corpus is consumed by the verifier's tests through its local decoder/hash entry point.
+`vendor/core` is generated from core commit `15e33bdaeb99f5c0feb3fadc298d8d75a1602e38`. No sibling checkout is used for installation, tests or bundling. All `airgap` sources and the complete `vectors.json` corpus are copied byte-for-byte. The corpus is consumed by the verifier's tests through its local decoder/hash entry point.
 
 The sync script follows relative imports from `airgap` and copies the required leaf modules byte-for-byte, including type-only dependencies. No declarations or imports are rewritten. Round trips and all shared valid, tampered and refusal cases exercise these copies.
 
