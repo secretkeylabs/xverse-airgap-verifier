@@ -14,7 +14,7 @@ function createFrameReader(video: HTMLVideoElement) {
     if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight;
     context.drawImage(video, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    return jsQR(pixels.data, pixels.width, pixels.height);
+    return jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' });
   };
 }
 

@@ -142,6 +142,12 @@ describe('camera scanning', () => {
     expect(video.srcObject).toBeNull();
   });
 
+  it('decodes each frame without the inverted pass', async () => {
+    await scanner.start();
+    frame();
+    expect(vi.mocked(jsQR).mock.calls[0][3]).toEqual({ inversionAttempts: 'dontInvert' });
+  });
+
   it('preserves a completed result when stopped and can explicitly scan again', async () => {
     vi.mocked(jsQR).mockReturnValueOnce({ data: 'first' } as ReturnType<typeof jsQR>);
     await scanner.start();
