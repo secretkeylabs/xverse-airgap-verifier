@@ -42,6 +42,7 @@ describe('camera scanning', () => {
     pixels = vi.fn().mockReturnValue({ data: new Uint8ClampedArray(16), width: 2, height: 2 });
     frames = new Map();
     let nextFrame = 0;
+    vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 });
     vi.stubGlobal('isSecureContext', true);
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage: vi.fn(), getImageData: pixels }) }) });
@@ -99,6 +100,29 @@ describe('camera scanning', () => {
     expect(frames.size).toBe(1);
   });
 
+  it('resizes the canvas only when video dimensions change', async () => {
+    let width = 300;
+    let height = 150;
+    const setWidth = vi.fn((value: number) => { width = value; });
+    const setHeight = vi.fn((value: number) => { height = value; });
+    const canvas = {
+      get width() { return width; }, set width(value: number) { setWidth(value); },
+      get height() { return height; }, set height(value: number) { setHeight(value); },
+      getContext: () => ({ drawImage: vi.fn(), getImageData: pixels }),
+    };
+    vi.stubGlobal('document', { createElement: () => canvas });
+    await scanner.start();
+    frame();
+    frame();
+    expect(setWidth).toHaveBeenCalledExactlyOnceWith(2);
+    expect(setHeight).toHaveBeenCalledExactlyOnceWith(2);
+    Object.assign(video, { videoWidth: 4, videoHeight: 3 });
+    frame();
+    expect(setWidth.mock.calls).toEqual([[2], [4]]);
+    expect(setHeight.mock.calls).toEqual([[2], [3]]);
+    expect(pixels).toHaveBeenLastCalledWith(0, 0, 4, 3);
+  });
+
   it('can retry permission denial without preserving the error', async () => {
     getUserMedia.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
     await scanner.start();
@@ -116,6 +140,24 @@ describe('camera scanning', () => {
     expect(states.at(-1)).toBe('complete');
     expect(frames.size).toBe(0);
     expect(video.srcObject).toBeNull();
+  });
+
+  it('preserves a completed result when stopped and can explicitly scan again', async () => {
+    vi.mocked(jsQR).mockReturnValueOnce({ data: 'first' } as ReturnType<typeof jsQR>);
+    await scanner.start();
+    frame();
+    scanner.stop();
+    scanner.stop();
+    expect(states).toEqual(['starting', 'scanning', 'complete']);
+    expect(onCode).toHaveBeenCalledExactlyOnceWith('first');
+    expect(opened.track.stop).toHaveBeenCalledOnce();
+    expect(video.srcObject).toBeNull();
+    expect(frames.size).toBe(0);
+    await scanner.start();
+    expect(states.slice(-2)).toEqual(['starting', 'scanning']);
+    scanner.stop();
+    expect(states.at(-1)).toBe('scanning');
+    expect(frames.size).toBe(0);
   });
 
   it('stops on a frame error and can scan another after that error', async () => {
@@ -177,9 +219,46 @@ describe('camera scanning', () => {
   it.each(['ended', 'error'])('stops if the active camera emits %s', async (event) => {
     await scanner.start();
     (event === 'ended' ? opened.track : video).dispatchEvent(new Event(event));
-    expect(states.at(-1)).toBe('failed');
+    expect(states).toEqual(['starting', 'scanning', 'interrupted']);
     expect(opened.track.stop).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
+    expect(video.srcObject).toBeNull();
+    expect(onCode).not.toHaveBeenCalled();
+    (event === 'ended' ? opened.track : video).dispatchEvent(new Event(event));
+    expect(states).toHaveLength(3);
+    await scanner.start();
+    expect(states.slice(-2)).toEqual(['starting', 'scanning']);
+  });
+
+  it.each(['ended', 'error'])('treats %s during playback startup as start failure', async (event) => {
+    const pending = deferred<void>();
+    vi.mocked(video.play).mockReturnValueOnce(pending.promise);
+    const starting = scanner.start();
+    await Promise.resolve();
+    (event === 'ended' ? opened.track : video).dispatchEvent(new Event(event));
+    expect(states).toEqual(['starting', 'failed']);
+    expect(opened.track.stop).toHaveBeenCalledOnce();
+    pending.resolve();
+    await starting;
+    expect(states).toEqual(['starting', 'failed']);
+    expect(frames.size).toBe(0);
+    expect(onCode).not.toHaveBeenCalled();
+  });
+
+  it.each(['ended', 'error'])('ignores %s after completion and after stop', async (event) => {
+    await scanner.start();
+    vi.mocked(jsQR).mockReturnValueOnce({ data: 'complete' } as ReturnType<typeof jsQR>);
+    frame();
+    (event === 'ended' ? opened.track : video).dispatchEvent(new Event(event));
+    expect(states).toEqual(['starting', 'scanning', 'complete']);
+    expect(onCode).toHaveBeenCalledExactlyOnceWith('complete');
+    await scanner.start();
+    scanner.stop();
+    const previous = [...states];
+    (event === 'ended' ? opened.track : video).dispatchEvent(new Event(event));
+    expect(states).toEqual(previous);
+    expect(frames.size).toBe(0);
+    expect(video.srcObject).toBeNull();
   });
 
   it('releases a camera opened by an abandoned attempt without replacing the new camera', async () => {
@@ -230,7 +309,7 @@ describe('camera scanning', () => {
     pending.resolve(opened.stream);
     await first;
     expect(opened.track.stop).toHaveBeenCalledOnce();
-    expect(states.at(-1)).toBe('stopped');
+    expect(states).toEqual(['starting']);
     expect(frames.size).toBe(0);
   });
 });

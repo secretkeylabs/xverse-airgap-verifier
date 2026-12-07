@@ -1,4 +1,5 @@
 import {
+  AIR_GAP_CHAIN_IDS,
   AirGapDecodeError,
   verifyAirGapCode,
   type AirGapCall,
@@ -8,21 +9,46 @@ import {
   type AirGapPayload,
 } from '../airgap';
 import { findToken } from '../tokens';
+import { COPY } from '../copy';
 
-export type ReadoutField = { label: string; value: string };
+export type ScalarReadoutField = {
+  label: string;
+  value: string;
+  placeholder?: true;
+  mono?: true;
+  numeric?: true;
+  caution?: true;
+  disclosure?: never;
+};
+export type GroupReadoutField = {
+  label: string;
+  value: ReadoutField[];
+  disclosure?: true;
+  placeholder?: never;
+  mono?: never;
+  numeric?: never;
+  caution?: never;
+};
+export type ReadoutField = ScalarReadoutField | GroupReadoutField;
 export type CallReadout = {
+  caution?: true;
   action: 'Transfer' | 'Approve' | 'Revoke approval' | 'Unrecognised call';
   fields: ReadoutField[];
 };
+type NetworkName = 'Mainnet' | 'Sepolia';
+
 export type SignedReadout = {
   kind: AirGapPayload['kind'];
   title: string;
   hashLabel: 'Transaction hash' | 'Message hash';
-  network: 'Mainnet' | 'Sepolia';
+  network: NetworkName;
   fields: ReadoutField[];
   calls: CallReadout[];
   statement?: string;
 };
+
+const STRK_DECIMALS = 18;
+const MAX_ISO_SECONDS = 253402300799n;
 
 const TRANSFER = 0x83afd3f4caedc6eebf44246fe54e38c95e3179a5ec9ea81740eca5b482d12en;
 const APPROVE = 0x219209e083275171774dab1df80982e9df2096516f06319c5c6d71ae0a8480cn;
@@ -30,10 +56,10 @@ const ANY_CALLER = 0x414e595f43414c4c4552n;
 const U128_LIMIT = 1n << 128n;
 const MAX_U256 = (1n << 256n) - 1n;
 
-export function networkName(chainId: string): 'Mainnet' | 'Sepolia' {
+function networkName(chainId: string): NetworkName {
   switch (chainId) {
-    case '0x534e5f4d41494e': return 'Mainnet';
-    case '0x534e5f5345504f4c4941': return 'Sepolia';
+    case AIR_GAP_CHAIN_IDS.SN_MAIN: return 'Mainnet';
+    case AIR_GAP_CHAIN_IDS.SN_SEPOLIA: return 'Sepolia';
     default: throw new AirGapDecodeError('unsupportedNetwork');
   }
 }
@@ -41,18 +67,19 @@ export function networkName(chainId: string): 'Mainnet' | 'Sepolia' {
 export function decodeErrorMessage(error: unknown): string {
   if (error instanceof AirGapDecodeError) {
     switch (error.code) {
-      case 'notXverseCode': return "This isn't an Xverse verification code.";
-      case 'newerVersion': return 'This code needs a newer verifier.';
-      case 'unsupportedKind': return "This code isn't supported.";
-      case 'unsupportedNetwork': return "This code isn't supported.";
+      case 'notXverseCode': return COPY.notXverseCode;
+      case 'newerVersion': return COPY.newerVersion;
+      case 'unsupportedKind': return COPY.unsupportedCode;
+      case 'unsupportedNetwork': return COPY.unsupportedCode;
       case 'invalid': break;
     }
   }
-  return "Couldn't read this code. Try again.";
+  return COPY.unreadableCode;
 }
 
-export function formatAirGapHash(hash: string): string {
-  return hash.replace(/^0x/i, '').toUpperCase().padStart(64, '0');
+export function escapeDisplayText(text: string): string {
+  return text.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u007F-\u009F\u2028\u2029]/gu,
+    (character) => `\\u{${character.codePointAt(0)!.toString(16).toUpperCase()}}`);
 }
 
 export function formatUnits(amount: bigint, decimals: number): string {
@@ -77,8 +104,8 @@ export function maximumFee(payload: Pick<AirGapInvokeV3, 'resourceBounds' | 'tip
 function feeFields(payload: Pick<AirGapInvokeV3, 'resourceBounds' | 'tip'>): ReadoutField[] {
   const fri = maximumFee(payload);
   return [
-    { label: 'Maximum fee', value: `${formatUnits(fri, 18)} STRK` },
-    { label: 'Maximum fee (fri)', value: fri.toString() },
+    { label: 'Maximum fee', value: `${formatUnits(fri, STRK_DECIMALS)} STRK`, numeric: true },
+    { label: 'Maximum fee (fri)', value: fri.toString(), numeric: true },
   ];
 }
 
@@ -87,7 +114,7 @@ function rawArguments(args: string[]): string {
 }
 
 function callReadout(call: AirGapCall, chainId: AirGapChainId): CallReadout {
-  const fields: ReadoutField[] = [{ label: 'Contract address', value: call.contractAddress }];
+  const fields: ReadoutField[] = [{ label: 'Contract address', value: call.contractAddress, mono: true }];
   const selector = BigInt(call.selector);
   const isApproval = selector === APPROVE;
   if ((selector === TRANSFER || isApproval) && call.calldata.length === 3) {
@@ -99,24 +126,24 @@ function callReadout(call: AirGapCall, chainId: AirGapChainId): CallReadout {
         action: isApproval ? (amount === 0n ? 'Revoke approval' : 'Approve') : 'Transfer',
         fields: [
           ...fields,
-          { label: 'Token', value: token?.symbol ?? 'Unknown token' },
+          { label: 'Token', value: token?.symbol ?? COPY.unknownToken, ...(!token ? { caution: true as const } : {}) },
           {
-            label: 'Amount',
+            label: 'Amount', numeric: true,
             value: isApproval && amount === MAX_U256 ? 'Unlimited'
               : token ? `${formatUnits(amount, token.decimals)} ${token.symbol}` : `${amount} raw units`,
           },
-          { label: 'Raw amount', value: amount.toString() },
-          { label: isApproval ? 'Spender' : 'Recipient', value: target },
+          { label: 'Raw amount', value: amount.toString(), numeric: true },
+          { label: isApproval ? 'Spender' : 'Recipient', value: target, mono: true },
         ],
       };
     }
   }
   return {
-    action: 'Unrecognised call',
+    action: 'Unrecognised call', caution: true,
     fields: [
       ...fields,
-      { label: 'Selector', value: call.selector },
-      { label: 'Arguments (raw hex)', value: rawArguments(call.calldata) },
+      { label: 'Selector', value: call.selector, mono: true },
+      { label: 'Arguments (raw hex)', value: rawArguments(call.calldata), mono: true },
     ],
   };
 }
@@ -124,7 +151,7 @@ function callReadout(call: AirGapCall, chainId: AirGapChainId): CallReadout {
 function validityBound(seconds: string): string {
   const exact = BigInt(seconds);
   // Dates outside four-digit UTC years stay exact numeric bounds.
-  if (exact > 253402300799n) return exact.toString();
+  if (exact > MAX_ISO_SECONDS) return exact.toString();
   return `${exact} (${new Date(Number(exact * 1000n)).toISOString()})`;
 }
 
@@ -147,14 +174,25 @@ function signedMessageTypes(payload: AirGapMessage): AirGapMessage['typedData'][
   return Object.fromEntries(Object.entries(types).filter(([name]) => signed.has(name)));
 }
 
+function messageField(label: string, value: unknown): ReadoutField {
+  if (value === '') return { label, value: '(empty)', placeholder: true };
+  if (Array.isArray(value) && value.length === 0) return { label, value: '(empty)', placeholder: true };
+  if (value !== null && typeof value === 'object' && Object.keys(value).length) {
+    return { label, value: Object.entries(value).map(([key, child]) => messageField(escapeDisplayText(JSON.stringify(key)), child)) };
+  }
+  return { label, value: escapeDisplayText(JSON.stringify(value)),
+    ...(typeof value === 'string' && /^0x[\da-f]+$/i.test(value) ? { mono: true as const } : {}),
+  };
+}
+
 function signedReadout(payload: AirGapPayload): SignedReadout {
   const network = networkName(payload.chainId);
   const vaultAddress = 'accountAddress' in payload ? payload.accountAddress : payload.vaultAddress;
   const common = {
     kind: payload.kind,
     network,
-    fields: [{ label: 'Vault address', value: vaultAddress }],
-    calls: [] as CallReadout[],
+    fields: [{ label: 'Vault address', value: vaultAddress, mono: true }] satisfies ReadoutField[],
+    calls: [],
   };
   switch (payload.kind) {
     case 'invokeV3': return {
@@ -166,7 +204,7 @@ function signedReadout(payload: AirGapPayload): SignedReadout {
       ...common, title: 'Verify transaction', hashLabel: 'Message hash',
       fields: [
         ...common.fields,
-        { label: 'Allowed caller', value: BigInt(payload.caller) === ANY_CALLER ? 'Any caller' : payload.caller },
+        { label: 'Allowed caller', value: BigInt(payload.caller) === ANY_CALLER ? 'Any caller' : payload.caller, ...(BigInt(payload.caller) === ANY_CALLER ? {} : { mono: true as const }) },
         { label: 'Valid from', value: validityBound(payload.executeAfter) },
         { label: 'Valid until', value: validityBound(payload.executeBefore) },
         { label: 'Outside-execution nonce', value: BigInt(payload.nonce).toString() },
@@ -177,18 +215,21 @@ function signedReadout(payload: AirGapPayload): SignedReadout {
       ...common, title: 'Verify message', hashLabel: 'Message hash',
       fields: [
         ...common.fields,
-        { label: 'Domain', value: JSON.stringify(payload.typedData.domain, null, 2) },
-        { label: 'Primary type', value: payload.typedData.primaryType },
-        { label: 'Message', value: JSON.stringify(payload.typedData.message, null, 2) },
-        { label: 'Type definitions', value: JSON.stringify(signedMessageTypes(payload), null, 2) },
+        messageField('Domain', payload.typedData.domain),
+        { label: 'Primary type', value: escapeDisplayText(JSON.stringify(payload.typedData.primaryType).slice(1, -1)) },
+        messageField('Message', payload.typedData.message),
+        {
+          label: 'Type definitions', disclosure: true,
+          value: Object.entries(signedMessageTypes(payload)).map(([key, child]) => messageField(escapeDisplayText(JSON.stringify(key)), child)),
+        },
       ],
     };
     case 'deployAccountV3': return {
       ...common, title: 'Verify deployment', hashLabel: 'Transaction hash',
       fields: [
         ...common.fields,
-        { label: 'Account class', value: payload.classHash },
-        { label: 'Constructor data', value: rawArguments(payload.constructorCalldata) },
+        { label: 'Account class', value: payload.classHash, mono: true },
+        { label: 'Constructor data', value: rawArguments(payload.constructorCalldata), mono: true },
         ...feeFields(payload),
       ],
     };
@@ -196,10 +237,10 @@ function signedReadout(payload: AirGapPayload): SignedReadout {
       ...common, title: 'Verify vault private key approval', hashLabel: 'Message hash',
       fields: [
         ...common.fields,
-        { label: 'Member public keys', value: payload.memberPublicKeys.join('\n') },
-        { label: 'Signer public key', value: payload.signerPublicKey },
+        { label: 'Member public keys', value: payload.memberPublicKeys.join('\n'), mono: true },
+        { label: 'Signer public key', value: payload.signerPublicKey, mono: true },
       ],
-      statement: 'A matching approval of this kind does not move funds.',
+      statement: "A matching approval of this kind does not move funds. This approval seals and submits an encrypted viewing-key share for the vault's members. Approve only if you started this setup.",
     };
   }
 }
@@ -208,5 +249,5 @@ function signedReadout(payload: AirGapPayload): SignedReadout {
 export function verifyScannedText(scanned: string) {
   const { payload, hash } = verifyAirGapCode(scanned);
   const readout = signedReadout(payload);
-  return { payload, hash, network: readout.network, readout };
+  return { payload, hash, readout };
 }

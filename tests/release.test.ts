@@ -7,6 +7,13 @@ import { Window } from 'happy-dom';
 import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+// Allows modest headroom for the single offline file while catching accidental dependencies.
+const ARTIFACT_BYTE_BUDGET = 450_000;
+
+function expectWithinBudget(artifact: Uint8Array) {
+  expect(artifact.byteLength).toBeLessThanOrEqual(ARTIFACT_BYTE_BUDGET);
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const configFile = join(root, 'vite.config.ts');
 let temporary: string;
@@ -34,11 +41,24 @@ afterAll(async () => {
 });
 
 describe('downloadable verifier', () => {
+  it('vendors the complete license from the pinned core commit and records its input hash', async () => {
+    const license = await readFile(join(root, 'vendor/core/LICENSE'));
+    const manifest = JSON.parse(await readFile(join(root, 'vendor/core/manifest.json'), 'utf8'));
+    const expectedHash = 'd13f7def8dfbcdb87f4136b0e725c1561993a822784c79ca407080ec58069b82';
+    expect(createHash('sha256').update(license).digest('hex')).toBe(expectedHash);
+    expect(manifest.inputs.LICENSE).toBe(expectedHash);
+  });
+
   it('ships the complete browser application in one HTML file', () => {
     expect(outputs).toEqual([['index.html'], ['index.html']]);
     expect(window.document.querySelector('#screen')).not.toBeNull();
     expect(window.document.querySelector('script')?.textContent?.length).toBeGreaterThan(1_000);
     expect(window.document.querySelector('style')?.textContent).toContain('.hash-grid');
+  });
+
+  it('keeps the HTML within the documented 450,000-byte budget', () => {
+    for (const artifact of artifacts) expectWithinBudget(artifact);
+    expect(() => expectWithinBudget(new Uint8Array(ARTIFACT_BYTE_BUDGET + 1))).toThrow();
   });
 
   it('loads its scripts, styles, images and fonts without another file or server', () => {

@@ -1,8 +1,10 @@
-import { hash, type ResourceBoundsBN } from 'starknet';
-import type { StarknetInvokeArtifact, StarknetResourceBounds } from '../transactions/starknet/multisig/types';
+import { hash } from 'starknet';
+import type { StarknetInvokeArtifact } from '../transactions/starknet/multisig/artifacts';
 import {
   assertKeys,
   encodeDaMode,
+  encodeResourceBounds,
+  formatFeltHash,
   invalid,
   quantityHex,
   readChainId,
@@ -11,13 +13,13 @@ import {
   readFeltArray,
   readHex,
   readRecord,
+  readResourceBounds,
+  toResourceBoundsBN,
   withDecodeError,
 } from './common';
 import { encodeAirGapEnvelope } from './envelope';
 import type { AirGapCall, AirGapEnvelope, AirGapInvokeV3 } from './types';
 
-// Resource pairs are [max_amount, max_price_per_unit], ordered L1 gas, L1 data gas, L2 gas.
-const RESOURCE_NAMES = ['l1_gas', 'l1_data_gas', 'l2_gas'] as const;
 const WIRE_KEYS = ['v', 'k', 'a', 'c', 'n', 'r', 't', 'ch', 'tv', 'nd', 'fd', 'pm', 'ad', 'pf'];
 
 function parseCalls(calldata: string[]): AirGapCall[] {
@@ -43,16 +45,7 @@ export function decodeAirGapInvokeV3(value: unknown): AirGapInvokeV3 {
   const wire = readRecord(value);
   assertKeys(wire, WIRE_KEYS);
   if (readHex(wire.v) !== '0x1' || wire.k !== 'invokeV3' || readHex(wire.tv) !== '0x3') invalid();
-  if (!Array.isArray(wire.r) || wire.r.length !== 3) invalid();
-  const resourceBounds = {} as StarknetResourceBounds;
-  RESOURCE_NAMES.forEach((name, index) => {
-    const pair = (wire.r as unknown[])[index];
-    if (!Array.isArray(pair) || pair.length !== 2) invalid();
-    resourceBounds[name] = {
-      max_amount: readHex(pair[0], 1n << 64n),
-      max_price_per_unit: readHex(pair[1], 1n << 128n),
-    };
-  });
+  const resourceBounds = readResourceBounds(wire.r);
   const executeCalldata = readFeltArray(wire.c);
   return {
     formatVersion: '0x1',
@@ -82,10 +75,7 @@ function toWire(payload: InvokeFields): AirGapEnvelope {
     a: quantityHex(payload.accountAddress),
     c: Array.from(payload.executeCalldata, (felt) => quantityHex(felt)),
     n: quantityHex(payload.nonce),
-    r: RESOURCE_NAMES.map((name) => [
-      quantityHex(payload.resourceBounds[name].max_amount, 1n << 64n),
-      quantityHex(payload.resourceBounds[name].max_price_per_unit, 1n << 128n),
-    ]),
+    r: encodeResourceBounds(payload.resourceBounds),
     t: quantityHex(payload.tip, 1n << 64n),
     ch: quantityHex(payload.chainId),
     tv: payload.version,
@@ -137,15 +127,7 @@ export function hashAirGapInvokeV3(payload: AirGapInvokeV3): string {
     if (payload.formatVersion !== '0x1' || payload.kind !== 'invokeV3') invalid();
     const validated = decodeAirGapInvokeV3(toWire(payload));
     assertCallsEqual(payload.calls, validated.calls);
-    const resourceBounds = Object.fromEntries(
-      RESOURCE_NAMES.map((name) => [
-        name,
-        {
-          max_amount: BigInt(validated.resourceBounds[name].max_amount),
-          max_price_per_unit: BigInt(validated.resourceBounds[name].max_price_per_unit),
-        },
-      ]),
-    ) as ResourceBoundsBN;
+    const resourceBounds = toResourceBoundsBN(validated.resourceBounds);
     const result = hash.calculateInvokeTransactionHash({
       senderAddress: validated.accountAddress,
       version: validated.version,
@@ -160,6 +142,6 @@ export function hashAirGapInvokeV3(payload: AirGapInvokeV3): string {
       paymasterData: validated.paymasterData,
       proofFacts: validated.proofFacts,
     });
-    return `0x${BigInt(result).toString(16).padStart(64, '0')}`;
+    return formatFeltHash(result);
   });
 }

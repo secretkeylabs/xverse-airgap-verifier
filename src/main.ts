@@ -1,28 +1,48 @@
 import { version } from '../package.json';
 import { createCameraScanner, type CameraState } from './camera';
+import { COPY } from './copy';
+import { button, element, focus, warningIcon } from './dom';
 import { renderScannedCode } from './verification';
-import './style.css';
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
+export type ResultRenderer = (container: HTMLElement, scanned: string, scanAnother?: HTMLButtonElement) => (() => void) | undefined;
+
+const CAMERA_PERMISSION_HINT_DELAY_MS = 8000;
+
+const CAMERA_STATE_VIEW: Record<Exclude<CameraState, 'complete'>, {
+  heading: string;
+  message: string;
+  role: 'status' | 'alert';
+  active?: boolean;
+  action?: typeof COPY.tryAgain | typeof COPY.scanAnother;
+}> = {
+  starting: { heading: COPY.scanTitle, message: 'Starting camera…', role: 'status', active: true },
+  scanning: { heading: COPY.scanTitle, message: 'Looking for a QR code…', role: 'status', active: true },
+  insecure: { heading: COPY.cameraUnavailable, message: 'The camera needs a secure page. Open this file directly, or over HTTPS.', role: 'alert' },
+  unavailable: { heading: COPY.cameraUnavailable, message: 'This browser cannot access a camera. Open this file in current desktop Chrome, Firefox or Safari.', role: 'alert' },
+  denied: { heading: COPY.cameraAccessNeeded, message: 'Allow camera access for this page in your browser settings, then try again. Check camera permissions in your system settings too.', role: 'alert', action: COPY.tryAgain },
+  missing: { heading: COPY.cameraUnavailable, message: 'No camera found. Use a device with a camera.', role: 'alert' },
+  interrupted: { heading: COPY.cameraUnavailable, message: COPY.cameraInterrupted, role: 'alert', action: COPY.tryAgain },
+  failed: { heading: COPY.cameraUnavailable, message: "Couldn't start the camera. Close other apps using it and try again.", role: 'alert', action: COPY.tryAgain },
+  'scan-error': { heading: COPY.cannotVerify, message: COPY.unreadableCode, role: 'alert', action: COPY.scanAnother },
+  stopped: { heading: COPY.scanTitle, message: 'Camera stopped.', role: 'status', action: COPY.scanAnother },
+};
+
+function renderCameraPermissionHelp() {
+  const help = element('details', undefined, 'camera-permission-help');
+  const steps = element('dl');
+  for (const [platform, instruction] of COPY.cameraPermissionSteps) {
+    steps.append(element('dt', platform), element('dd', instruction));
+  }
+  help.append(element('summary', COPY.cameraPermissionHelp), steps, element('p', COPY.cameraPermissionRetry));
+  return help;
 }
-
-function button(label: string, action: () => void) {
-  const node = element('button', label);
-  node.type = 'button';
-  node.addEventListener('click', action);
-  return node;
-}
-
-export type ResultRenderer = (container: HTMLElement, scanned: string) => void;
 
 export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) {
   const screen = document.querySelector<HTMLElement>('#screen')!;
   const connection = document.querySelector<HTMLElement>('#connection')!;
   document.querySelector<HTMLElement>('#version')!.textContent = `Version ${version}`;
+  let current: CameraState = 'stopped';
+  let disposed = false;
 
   const video = element('video');
   video.muted = true;
@@ -36,67 +56,82 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
   status.id = 'camera-status';
   const results = element('section');
   results.id = 'scan-result';
+  let clearResult: (() => void) | undefined;
+  let permissionHintTimer: ReturnType<typeof setTimeout> | undefined;
   const scanner = createCameraScanner(video, {
     onState: showState,
     onCode(code) {
-      renderResult(results, code);
-      if (!results.contains(document.activeElement)) screen.focus();
+      if (disposed) return;
+      const rescan = button(COPY.scanAnother, scanAnother);
+      clearResult = renderResult(results, code, rescan);
+      // Custom renderers and refusal views may leave the action to the shell.
+      if (!results.contains(rescan)) screen.append(rescan);
+      if (!results.contains(document.activeElement)) focus(screen);
     },
   });
 
-  function scanAnother() {
+  function resetResult() {
+    clearResult?.();
+    clearResult = undefined;
     results.replaceChildren();
+  }
+
+  function scanAnother() {
+    if (disposed) return;
+    resetResult();
+    if (document.hidden) {
+      scanner.stop();
+      showState('stopped');
+      return;
+    }
     void scanner.start();
   }
 
   function showState(state: CameraState) {
-    if (state === 'scanning' && viewfinder.isConnected) {
-      screen.dataset.cameraState = state;
-      status.textContent = 'Looking for a QR code…';
-      return;
-    }
-    results.replaceChildren();
-    screen.replaceChildren();
+    if (disposed) return;
+    clearTimeout(permissionHintTimer);
+    const wasActive = current === 'starting' || current === 'scanning';
+    current = state;
     screen.dataset.cameraState = state;
-    document.body.classList.toggle('camera-active', state === 'starting' || state === 'scanning');
-    if (state === 'complete') {
-      screen.append(results, button('Scan another', scanAnother));
+    const view = state === 'complete' ? undefined : CAMERA_STATE_VIEW[state];
+    if (state === 'scanning' && wasActive) {
+      status.textContent = CAMERA_STATE_VIEW.scanning.message;
       return;
     }
-    screen.append(
-      element('h2', 'Scan QR Code'),
-      element('p', "Point this device's camera at the QR code on your computer."),
-    );
-    status.setAttribute('role', state === 'starting' || state === 'scanning' || state === 'stopped' ? 'status' : 'alert');
-    switch (state) {
-      case 'starting': status.textContent = 'Starting camera…'; break;
-      case 'scanning': status.textContent = 'Looking for a QR code…'; break;
-      case 'insecure': status.textContent = 'The camera needs a secure page. Open this file directly, or over HTTPS.'; break;
-      case 'unavailable': status.textContent = 'This browser cannot access a camera. Open this file in current desktop Chrome, Firefox or Safari.'; break;
-      case 'denied': status.textContent = 'Allow camera access for this page in your browser settings, then try again. Check camera permissions in your system settings too.'; break;
-      case 'missing': status.textContent = 'No camera found. Use a device with a camera.'; break;
-      case 'failed': status.textContent = "Couldn't start the camera. Close other apps using it and try again."; break;
-      case 'scan-error': status.textContent = "Couldn't read this code. Try again."; break;
-      case 'stopped': status.textContent = 'Camera stopped.'; break;
+    resetResult();
+    screen.replaceChildren();
+    document.body.classList.toggle('camera-active', Boolean(view?.active));
+    if (!view) {
+      screen.append(results);
+      return;
     }
-    if (state === 'starting' || state === 'scanning') screen.append(viewfinder);
+    screen.append(element('h2', view.heading));
+    if (view.active) screen.append(element('p', COPY.scanInstruction), viewfinder);
+    status.setAttribute('role', view.role);
+    status.textContent = view.message;
+    if (view.role === 'alert') status.prepend(warningIcon());
     screen.append(status);
-    if (state === 'denied' || state === 'failed') screen.append(button('Try again', scanAnother));
-    if (state === 'scan-error' || state === 'stopped') screen.append(button('Scan another', scanAnother));
-    if (status.getAttribute('role') === 'alert') {
-      status.tabIndex = -1;
-      status.focus();
-    } else if (state !== 'starting' && state !== 'scanning') screen.focus();
+    if (state === 'denied') screen.append(renderCameraPermissionHelp());
+    if (view.action) screen.append(button(view.action, scanAnother));
+    if (view.role === 'alert') focus(status);
+    else if (!view.active) focus(screen);
+    if (state === 'starting') {
+      permissionHintTimer = setTimeout(() => {
+        status.textContent = `${view.message} Check your browser's camera permission prompt.`;
+      }, CAMERA_PERMISSION_HINT_DELAY_MS);
+    }
   }
 
   function updateConnection() {
     connection.textContent = navigator.onLine ? 'Online' : 'Offline (as reported by this browser)';
     connection.className = navigator.onLine ? 'pill warning' : 'pill';
   }
-  function stop() { scanner.stop(); }
+  function stop() {
+    scanner.stop();
+    if (current === 'starting' || current === 'scanning') showState('stopped');
+  }
   function stopWhenHidden() {
-    const state = screen.dataset.cameraState;
-    if (document.hidden && (state === 'starting' || state === 'scanning')) scanner.stop();
+    if (document.hidden && (current === 'starting' || current === 'scanning')) stop();
   }
   window.addEventListener('online', updateConnection);
   window.addEventListener('offline', updateConnection);
@@ -108,13 +143,17 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
   return {
     scanAnother,
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(permissionHintTimer);
+      resetResult();
       window.removeEventListener('online', updateConnection);
       window.removeEventListener('offline', updateConnection);
       window.removeEventListener('pagehide', stop);
       document.removeEventListener('visibilitychange', stopWhenHidden);
       scanner.stop();
+      screen.replaceChildren();
+      document.body.classList.remove('camera-active');
     },
   };
 }
-
-if (document.querySelector('#screen')) mountVerifier();

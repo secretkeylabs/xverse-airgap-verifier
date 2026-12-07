@@ -1,44 +1,19 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CameraState } from '../src/camera';
+import { cameraMock as camera, mount, findButton as button, scan } from './support/verifierHarness';
 
-const camera = vi.hoisted(() => ({
-  callbacks: undefined as { onState: (state: CameraState) => void; onCode: (code: string) => void } | undefined,
-  start: vi.fn(), stop: vi.fn(),
-}));
-
-vi.mock('../src/camera', () => ({
-  createCameraScanner: (_video: HTMLVideoElement, callbacks: NonNullable<typeof camera.callbacks>) => {
-    camera.callbacks = callbacks;
-    return { start: camera.start, stop: camera.stop };
-  },
-}));
+vi.mock('../src/camera', async () => {
+  const { cameraMock } = await import('./support/verifierHarness');
+  return { createCameraScanner: cameraMock.create };
+});
 
 describe('verifier shell', () => {
   let app: { scanAnother: () => void; dispose: () => void };
   let mountVerifier: typeof import('../src/main')['mountVerifier'];
 
-  beforeEach(async () => {
-    camera.start.mockReset().mockImplementation(async () => camera.callbacks!.onState('starting'));
-    camera.stop.mockReset().mockImplementation(() => camera.callbacks!.onState('stopped'));
-    vi.resetModules();
-    document.body.replaceChildren();
-    ({ mountVerifier } = await import('../src/main'));
-    document.documentElement.innerHTML = readFileSync('index.html', 'utf8');
-    app = mountVerifier();
-  });
-
-  afterEach(() => { app.dispose(); vi.restoreAllMocks(); });
-
-  function button(label: string) {
-    return [...document.querySelectorAll('button')].find((node) => node.textContent === label);
-  }
-
-  function scan(code = 'code') {
-    camera.callbacks!.onState('complete');
-    camera.callbacks!.onCode(code);
-  }
+  beforeEach(async () => { ({ app, mountVerifier } = await mount()); });
+  afterEach(() => { app.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it('shows the wordmark, scan instructions, viewfinder, privacy statement and package version', () => {
     expect(document.querySelector('h1')!.textContent).toBe('Xverse Verifier');
@@ -51,6 +26,34 @@ describe('verifier shell', () => {
     const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
     expect(document.querySelector('#version')!.textContent).toBe(`Version ${version}`);
     expect(document.body.textContent).not.toMatch(/calibration|paste|checksum/i);
+  });
+
+  it('hints after eight seconds of starting and clears the hint when scanning starts', async () => {
+    vi.useFakeTimers();
+    app.scanAnother();
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(document.body.textContent).not.toContain("Check your browser's camera permission prompt.");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector('#camera-status')!.textContent).toContain('Starting camera…');
+    expect(document.querySelector('#camera-status')!.textContent).toContain("Check your browser's camera permission prompt.");
+    expect(document.querySelector('#screen')!.getAttribute('data-camera-state')).toBe('starting');
+    camera.callbacks!.onState('scanning');
+    expect(document.body.textContent).not.toContain("Check your browser's camera permission prompt.");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['denied', 'stopped', 'complete'] as const)('cancels the permission hint on %s and on disposal', async (state) => {
+    vi.useFakeTimers();
+    app.scanAnother();
+    expect(vi.getTimerCount()).toBe(1);
+    camera.callbacks!.onState(state);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(document.body.textContent).not.toContain("Check your browser's camera permission prompt.");
+    app.scanAnother();
+    expect(vi.getTimerCount()).toBe(1);
+    app.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows connection status as a browser hint and updates without network requests', () => {
@@ -70,11 +73,15 @@ describe('verifier shell', () => {
     ['unavailable', 'This browser cannot access a camera.', false],
     ['denied', 'Allow camera access', true],
     ['missing', 'No camera found. Use a device with a camera.', false],
+    ['interrupted', 'Camera disconnected. Check the camera and try again.', true],
     ['failed', "Couldn't start the camera. Close other apps using it and try again.", true],
   ] as const)('explains %s with its required recovery action', (state, message, retry) => {
     camera.callbacks!.onState(state);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain(message);
     expect(document.activeElement).toBe(document.querySelector('[role="alert"]'));
+    expect(document.querySelector('h2')!.textContent).toBe(state === 'denied' ? 'Camera access needed' : 'Camera unavailable');
+    expect(document.body.textContent).not.toContain("Point this device's camera");
+    expect(document.querySelector('[role="alert"] svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(Boolean(button('Try again'))).toBe(retry);
     if (retry) {
       const previous = camera.start.mock.calls.length;
@@ -84,14 +91,46 @@ describe('verifier shell', () => {
     }
   });
 
+  it('provides local, native keyboard-accessible permission help only after denial', () => {
+    camera.callbacks!.onState('denied');
+    const alert = document.querySelector('[role="alert"]')!;
+    const help = document.querySelector<HTMLDetailsElement>('.camera-permission-help')!;
+    const summary = help.querySelector('summary')!;
+    expect(help.tagName).toBe('DETAILS');
+    expect(alert.nextElementSibling).toBe(help);
+    expect(help.open).toBe(false);
+    expect(help.firstElementChild).toBe(summary);
+    expect(summary.textContent).toBe('How to allow camera access');
+    expect(summary.hasAttribute('tabindex')).toBe(false);
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    expect(getComputedStyle(summary).minHeight).toBe('44px');
+    expect([...help.querySelectorAll('dt')].map((node) => node.textContent)).toEqual([
+      'Chrome', 'Firefox', 'Safari', 'macOS', 'Windows', 'iOS', 'Android',
+    ]);
+    expect(help.querySelector('a, script, iframe')).toBeNull();
+    expect(help.textContent).toContain('Return to this page and select Try again.');
+    expect(button('Try again')).toBeDefined();
+  });
+
+  it.each(['starting', 'scanning', 'insecure', 'unavailable', 'missing', 'failed', 'interrupted', 'scan-error', 'complete', 'stopped'] as const)(
+    'omits permission help for %s, including after leaving denial', (state) => {
+      camera.callbacks!.onState('denied');
+      camera.callbacks!.onState(state);
+      expect(document.querySelector('.camera-permission-help')).toBeNull();
+    },
+  );
+
   it('shows active scanning and waits for Scan another after a result', () => {
     const video = document.querySelector('video')!;
+    const status = document.querySelector('#camera-status');
     const observer = new MutationObserver(() => {});
     observer.observe(document.querySelector('#screen')!, { childList: true, subtree: true });
     camera.callbacks!.onState('scanning');
     expect(document.body.classList.contains('camera-active')).toBe(true);
     expect(document.body.textContent).toContain('Looking for a QR code');
     expect(document.querySelector('video')).toBe(video);
+    expect(document.querySelector('#camera-status')).toBe(status);
     const removed = observer.takeRecords().flatMap((record) => [...record.removedNodes]);
     expect(removed).not.toContain(video.parentElement);
     observer.disconnect();
@@ -131,16 +170,47 @@ describe('verifier shell', () => {
     expect(document.body.textContent).not.toContain('verified');
   });
 
-  it('stops and clears the result when leaving the page and requires an explicit restart', () => {
+  it('preserves the result when leaving the page after the camera has completed', () => {
     app.dispose();
     app = mountVerifier((container) => { container.textContent = 'Previous result'; });
     scan();
     const starts = camera.start.mock.calls.length;
     window.dispatchEvent(new Event('pagehide'));
     expect(camera.stop).toHaveBeenCalled();
-    expect(document.body.textContent).not.toContain('Previous result');
+    expect(document.body.textContent).toContain('Previous result');
     expect(button('Scan another')).toBeDefined();
     expect(camera.start).toHaveBeenCalledTimes(starts);
+  });
+
+  it('shows the stopped recovery action when a completed result is reset while hidden', () => {
+    app.dispose();
+    app = mountVerifier((container) => { container.textContent = 'Previous result'; });
+    scan();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const starts = camera.start.mock.calls.length;
+    app.scanAnother();
+    expect(document.body.textContent).not.toContain('Previous result');
+    expect(document.querySelector('#screen')!.getAttribute('data-camera-state')).toBe('stopped');
+    expect(document.body.textContent).toContain('Camera stopped.');
+    expect(camera.start).toHaveBeenCalledTimes(starts);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(camera.start).toHaveBeenCalledTimes(starts);
+    button('Scan another')!.click();
+    expect(camera.start).toHaveBeenCalledTimes(starts + 1);
+  });
+
+  it('disposes the rendered result even when stopping emits no state change', () => {
+    app.dispose();
+    const cleanup = vi.fn();
+    app = mountVerifier((container) => {
+      container.textContent = 'Previous result';
+      return cleanup;
+    });
+    scan();
+    app.dispose();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(document.querySelector('#scan-result')).toBeNull();
   });
 
   it.each(['starting', 'scanning'] as const)('stops when hidden while %s and requires an explicit restart', (state) => {
@@ -166,6 +236,32 @@ describe('verifier shell', () => {
     expect(document.querySelector('#screen')!.getAttribute('data-camera-state')).toBe('scanning');
   });
 
+  it('waits for an explicit restart when mounted while hidden', () => {
+    app.dispose();
+    camera.start.mockClear();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    app = mountVerifier();
+    expect(camera.start).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Camera stopped.');
+    expect(button('Scan another')).toBeDefined();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    button('Scan another')!.click();
+    expect(camera.start).toHaveBeenCalledOnce();
+  });
+
+  it('does not start the camera through the shared restart path while hidden', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    camera.start.mockClear();
+    app.scanAnother();
+    expect(camera.start).not.toHaveBeenCalled();
+    button('Scan another')!.click();
+    expect(camera.start).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    button('Scan another')!.click();
+    expect(camera.start).toHaveBeenCalledOnce();
+  });
+
   it('preserves a displayed result when hidden', () => {
     app.dispose();
     app = mountVerifier((container) => { container.textContent = 'Previous result'; });
@@ -178,7 +274,7 @@ describe('verifier shell', () => {
     expect(button('Scan another')).toBeDefined();
   });
 
-  it.each(['insecure', 'unavailable', 'denied', 'missing', 'failed', 'scan-error'] as const)(
+  it.each(['insecure', 'unavailable', 'denied', 'missing', 'failed', 'interrupted', 'scan-error'] as const)(
     'preserves the %s error when hidden', (state) => {
       camera.callbacks!.onState(state);
       const alert = document.querySelector('[role="alert"]');
@@ -200,4 +296,36 @@ describe('verifier shell', () => {
     app.dispose();
     expect(removeListener).toHaveBeenCalledWith('visibilitychange', listener);
   });
+  it('imports the mount module without starting a camera', async () => {
+    app.dispose();
+    camera.start.mockClear();
+    vi.resetModules();
+    await import('../src/main');
+    expect(camera.start).not.toHaveBeenCalled();
+  });
+
+  it('keeps state in the shell even if a data attribute is changed', () => {
+    document.querySelector<HTMLElement>('#screen')!.dataset.cameraState = 'complete';
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(document.body.textContent).toContain('Camera stopped.');
+    expect(document.body.textContent).not.toContain("Point this device's camera");
+  });
+
+  it('makes disposal idempotent and ignores callbacks and retained actions after teardown', () => {
+    camera.callbacks!.onState('denied');
+    const retry = button('Try again')!;
+    const starts = camera.start.mock.calls.length;
+    app.dispose();
+    app.dispose();
+    retry.click();
+    app.scanAnother();
+    camera.callbacks!.onState('starting');
+    scan();
+    expect(document.querySelector('#screen')!.childNodes).toHaveLength(0);
+    expect(document.querySelector('#screen button')).toBeNull();
+    expect(camera.start).toHaveBeenCalledTimes(starts);
+    expect(camera.stop).toHaveBeenCalledOnce();
+  });
+
 });

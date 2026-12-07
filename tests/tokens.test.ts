@@ -23,6 +23,12 @@ const tokenFixtures = [
 ] as const;
 
 describe('bundled token identities', () => {
+  it('matches the full reviewed token tuples without extra entries', () => {
+    expect(TOKEN_ALLOWLIST.map(({ chainId, contractAddress, symbol, decimals }) => [
+      chainId, contractAddress, symbol, decimals,
+    ])).toEqual(tokenFixtures);
+  });
+
   it.each(tokenFixtures)('recognises the verified %s contract %s as %s with %i decimals', (chainId, address, symbol, decimals) => {
     expect(findToken(chainId, address)).toMatchObject({ symbol, decimals });
     expect(findToken(chainId, `0x${BigInt(address).toString(16)}`)).toMatchObject({ symbol, decimals });
@@ -38,15 +44,8 @@ describe('bundled token identities', () => {
     const code = `XVAG:${Buffer.from(deflateSync(strToU8(JSON.stringify(wire)))).toString('base64')}`;
     const { readout } = verifyScannedText(code);
     const smallestUnit = { 6: '0.000001', 8: '0.00000001', 18: '0.000000000000000001' }[decimals];
-    expect(readout.calls[0].fields).toContainEqual({ label: 'Amount', value: `${smallestUnit} ${symbol}` });
-    expect(readout.fields).toContainEqual({ label: 'Maximum fee', value: '0 STRK' });
-  });
-
-  it('covers exactly the reviewed contracts, including both USDC variants on each network', () => {
-    expect(TOKEN_ALLOWLIST).toHaveLength(12);
-    for (const chainId of [MAINNET, SEPOLIA]) {
-      expect(TOKEN_ALLOWLIST.filter((token) => token.chainId === chainId && token.symbol === 'USDC')).toHaveLength(2);
-    }
+    expect(readout.calls[0].fields).toContainEqual(expect.objectContaining({ label: 'Amount', value: `${smallestUnit} ${symbol}` }));
+    expect(readout.fields).toContainEqual(expect.objectContaining({ label: 'Maximum fee', value: '0 STRK' }));
   });
 
   it.each(tokenFixtures.filter(([, , symbol]) => symbol !== 'STRK' && symbol !== 'ETH'))(

@@ -113,23 +113,10 @@ function tupleTypes(value: string): string[] {
   return types;
 }
 
-/** Validates the carried schema and every displayed value, including fields the SDK would ignore. */
-export function readSnip12TypedData(value: unknown): {
-  typedData: TypedData;
-  chainId: AirGapChainId;
-  revision: '0' | '1';
-} {
-  const data = readRecord(readSigningJson(value));
-  assertKeys(data, ['types', 'primaryType', 'domain', 'message']);
-  const rawTypes = readRecord(data.types);
-  const domain = readRecord(data.domain);
-  const revision =
-    Object.hasOwn(rawTypes, 'StarknetDomain') && String(domain.revision) === '1'
-      ? '1'
-      : Object.hasOwn(rawTypes, 'StarkNetDomain') && (domain.revision ?? '0') === '0'
-        ? '0'
-        : invalid();
-  const domainType = revision === '1' ? 'StarknetDomain' : 'StarkNetDomain';
+function parseSnip12Types(
+  rawTypes: Record<string, unknown>,
+  revision: '0' | '1',
+): { types: Types; enumTypes: Set<string> } {
   const enumTypes = new Set<string>();
   const types: Types = Object.fromEntries(
     Object.entries(rawTypes).map(([name, members]) => {
@@ -155,6 +142,10 @@ export function readSnip12TypedData(value: unknown): {
       ];
     }),
   );
+  return { types, enumTypes };
+}
+
+function assertDomainSchema(types: Types, domainType: string, revision: '0' | '1'): void {
   const domainFields = revision === '1' ? ['name', 'version', 'chainId', 'revision'] : ['name', 'version', 'chainId'];
   const domainMembers = types[domainType];
   if (
@@ -165,109 +156,151 @@ export function readSnip12TypedData(value: unknown): {
     )
   )
     invalid();
-  const primaryType = nameString(data.primaryType);
-  if (!Object.hasOwn(types, primaryType) || primaryType === domainType || enumTypes.has(primaryType)) invalid();
+}
 
-  const visiting = new Set<string>();
-  let dependencySteps = 0;
-  function checkType(type: string, depth: number, enumTarget = false): void {
-    // The SDK expands dependency paths again for each branch, even in an acyclic graph.
-    if (++dependencySteps > AIR_GAP_MAX_NODES || depth > AIR_GAP_MAX_DEPTH) invalid();
-    // An empty variant list would hash exactly like an empty struct.
-    if (enumTarget && (!Object.hasOwn(types, type) || types[type].length === 0)) invalid();
-    if (type.endsWith('*')) {
-      // The SDK collects only one array suffix and does not expand arrays of tuples.
-      if (type.endsWith('**') || type.startsWith('(')) invalid();
-      checkType(type.slice(0, -1), depth + 1);
-      return;
-    }
-    if (SCALARS.has(type) || (revision === '1' && Object.hasOwn(PRESETS, type))) return;
-    if (!Object.hasOwn(types, type) || visiting.has(type) || enumTypes.has(type) !== enumTarget) invalid();
-    visiting.add(type);
-    for (const member of types[type]) {
-      if (enumTarget) {
-        if (++dependencySteps > AIR_GAP_MAX_NODES || depth + 1 > AIR_GAP_MAX_DEPTH) invalid();
-        tupleTypes(member.type).forEach((subtype) => checkType(subtype, depth + 2));
-      } else if (member.type === 'enum') {
-        checkType(member.contains!, depth + 1, true);
-      } else checkType(member.type, depth + 1);
-    }
-    visiting.delete(type);
+type Snip12Schema = { types: Types; enumTypes: Set<string>; revision: '0' | '1' };
+type TypeGraphContext = Snip12Schema & { visiting: Set<string>; dependencySteps: number };
+
+function checkType(context: TypeGraphContext, type: string, depth: number, enumTarget = false): void {
+  const { types, enumTypes, revision } = context;
+  // The SDK expands dependency paths again for each branch, even in an acyclic graph.
+  if (++context.dependencySteps > AIR_GAP_MAX_NODES || depth > AIR_GAP_MAX_DEPTH) invalid();
+  // An empty variant list would hash exactly like an empty struct.
+  if (enumTarget && (!Object.hasOwn(types, type) || types[type].length === 0)) invalid();
+  if (type.endsWith('*')) {
+    // The SDK collects only one array suffix and does not expand arrays of tuples.
+    if (type.endsWith('**') || type.startsWith('(')) invalid();
+    checkType(context, type.slice(0, -1), depth + 1);
+    return;
   }
-  Object.keys(types).forEach((type) => checkType(type, 0, enumTypes.has(type)));
+  if (SCALARS.has(type) || (revision === '1' && Object.hasOwn(PRESETS, type))) return;
+  if (!Object.hasOwn(types, type) || context.visiting.has(type) || enumTypes.has(type) !== enumTarget) invalid();
+  context.visiting.add(type);
+  for (const member of types[type]) {
+    if (enumTarget) {
+      if (++context.dependencySteps > AIR_GAP_MAX_NODES || depth + 1 > AIR_GAP_MAX_DEPTH) invalid();
+      tupleTypes(member.type).forEach((subtype) => checkType(context, subtype, depth + 2));
+    } else if (member.type === 'enum') {
+      checkType(context, member.contains!, depth + 1, true);
+    } else checkType(context, member.type, depth + 1);
+  }
+  context.visiting.delete(type);
+}
 
-  function checkValue(type: string, value: unknown, depth: number, contains?: string): void {
-    if (depth > AIR_GAP_MAX_DEPTH) invalid();
-    if (Object.hasOwn(types, type) || (revision === '1' && Object.hasOwn(PRESETS, type))) {
-      const members = Object.hasOwn(types, type) ? types[type] : PRESETS[type];
-      const record = readRecord(value);
-      assertKeys(
-        record,
-        members.map((member) => member.name),
-      );
-      members.forEach((member) => checkValue(member.type, record[member.name], depth + 1, member.contains));
-      return;
-    }
-    if (type.endsWith('*')) {
-      if (!Array.isArray(value)) invalid();
-      value.forEach((item) => checkValue(type.slice(0, -1), item, depth + 1));
-      return;
-    }
-    if (type === 'enum') {
-      const record = readRecord(value);
-      const keys = Object.keys(record);
-      if (keys.length !== 1 || !contains) invalid();
-      const variant = types[contains].find((member) => member.name === keys[0]);
-      if (!variant) invalid();
-      const subtypes = tupleTypes(variant.type);
-      const tuple = record[keys[0]];
-      if (!Array.isArray(tuple) || tuple.length !== subtypes.length) invalid();
-      subtypes.forEach((subtype, index) => checkValue(subtype, tuple[index], depth + 1));
-      return;
-    }
-    if (type.startsWith('(')) invalid();
-    if (type === 'bool') {
-      if (typeof value !== 'boolean') invalid();
-      return;
-    }
-    if (type === 'string') {
+function validateTypeGraph(schema: Snip12Schema): void {
+  const context: TypeGraphContext = { ...schema, visiting: new Set<string>(), dependencySteps: 0 };
+  Object.keys(schema.types).forEach((type) => checkType(context, type, 0, schema.enumTypes.has(type)));
+}
+
+function validateScalarValue(type: string, value: unknown): void {
+  if (type.startsWith('(')) invalid();
+  if (type === 'bool') {
+    if (typeof value !== 'boolean') invalid();
+    return;
+  }
+  if (type === 'string') {
+    if (
+      typeof value !== 'string' ||
+      Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)
+    )
+      invalid();
+    return;
+  }
+  if (typeof value !== 'string' && typeof value !== 'number') invalid();
+  const text = String(value);
+  if (type === 'selector' && !/^0[xX]/.test(text)) {
+    if (typeof value !== 'string' || value.length === 0 || /\p{Cs}/u.test(value)) invalid();
+    return;
+  }
+  if (type === 'felt' || type === 'shortstring' || (type === 'selector' && /^0[xX]/.test(text))) {
+    if (!/^(?:0[xX][0-9a-fA-F]+|[0-9]+)$/.test(text)) {
       if (
+        type === 'selector' ||
         typeof value !== 'string' ||
-        Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)
+        value.length === 0 ||
+        value.length > 31 ||
+        Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) >= 0x7f)
       )
         invalid();
       return;
     }
-    if (typeof value !== 'string' && typeof value !== 'number') invalid();
-    const text = String(value);
-    if (type === 'selector' && !/^0[xX]/.test(text)) {
-      if (typeof value !== 'string' || value.length === 0) invalid();
-      return;
-    }
-    if (type === 'felt' || type === 'shortstring' || (type === 'selector' && /^0[xX]/.test(text))) {
-      if (!/^(?:0[xX][0-9a-fA-F]+|[0-9]+)$/.test(text)) {
-        if (
-          type === 'selector' ||
-          typeof value !== 'string' ||
-          value.length === 0 ||
-          value.length > 31 ||
-          Array.from(value).some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) >= 0x7f)
-        )
-          invalid();
-        return;
-      }
-      quantityHex(text.replace(/^0X/, '0x'));
-      return;
-    }
-    if (!/^(?:0x[0-9a-fA-F]+|-?[0-9]+)$/.test(text)) invalid();
-    const numeric = BigInt(text);
-    if (type === 'i128') {
-      if (numeric < -(1n << 127n) || numeric >= 1n << 127n) invalid();
-    } else if (numeric < 0n || numeric >= (type === 'u128' || type === 'timestamp' ? 1n << 128n : FIELD_PRIME))
-      invalid();
+    quantityHex(text.replace(/^0X/, '0x'));
+    return;
   }
-  checkValue(domainType, domain, 0);
-  checkValue(primaryType, data.message, 0);
+  if (!/^(?:0x[0-9a-fA-F]+|-?[0-9]+)$/.test(text)) invalid();
+  const numeric = BigInt(text);
+  if (type === 'i128') {
+    if (numeric < -(1n << 127n) || numeric >= 1n << 127n) invalid();
+  } else if (numeric < 0n || numeric >= (type === 'u128' || type === 'timestamp' ? 1n << 128n : FIELD_PRIME)) invalid();
+}
+
+function validateTypedValue(
+  schema: Snip12Schema,
+  type: string,
+  value: unknown,
+  depth: number,
+  contains?: string,
+): void {
+  const { types, revision } = schema;
+  if (depth > AIR_GAP_MAX_DEPTH) invalid();
+  if (Object.hasOwn(types, type) || (revision === '1' && Object.hasOwn(PRESETS, type))) {
+    const members = Object.hasOwn(types, type) ? types[type] : PRESETS[type];
+    const record = readRecord(value);
+    assertKeys(
+      record,
+      members.map((member) => member.name),
+    );
+    members.forEach((member) =>
+      validateTypedValue(schema, member.type, record[member.name], depth + 1, member.contains),
+    );
+    return;
+  }
+  if (type.endsWith('*')) {
+    if (!Array.isArray(value)) invalid();
+    value.forEach((item) => validateTypedValue(schema, type.slice(0, -1), item, depth + 1));
+    return;
+  }
+  if (type === 'enum') {
+    const record = readRecord(value);
+    const keys = Object.keys(record);
+    if (keys.length !== 1 || !contains) invalid();
+    const variant = types[contains].find((member) => member.name === keys[0]);
+    if (!variant) invalid();
+    const subtypes = tupleTypes(variant.type);
+    const tuple = record[keys[0]];
+    if (!Array.isArray(tuple) || tuple.length !== subtypes.length) invalid();
+    subtypes.forEach((subtype, index) => validateTypedValue(schema, subtype, tuple[index], depth + 1));
+    return;
+  }
+  validateScalarValue(type, value);
+}
+
+/** Validates the carried schema and every displayed value, including fields the SDK would ignore. */
+export function readSnip12TypedData(value: unknown): {
+  typedData: TypedData;
+  chainId: AirGapChainId;
+  revision: '0' | '1';
+} {
+  const data = readRecord(readSigningJson(value));
+  assertKeys(data, ['types', 'primaryType', 'domain', 'message']);
+  const rawTypes = readRecord(data.types);
+  const domain = readRecord(data.domain);
+  const revision =
+    Object.hasOwn(rawTypes, 'StarknetDomain') && String(domain.revision) === '1'
+      ? '1'
+      : Object.hasOwn(rawTypes, 'StarkNetDomain') && (domain.revision ?? '0') === '0'
+        ? '0'
+        : invalid();
+  const domainType = revision === '1' ? 'StarknetDomain' : 'StarkNetDomain';
+  const { types, enumTypes } = parseSnip12Types(rawTypes, revision);
+  assertDomainSchema(types, domainType, revision);
+  const primaryType = nameString(data.primaryType);
+  if (!Object.hasOwn(types, primaryType) || primaryType === domainType || enumTypes.has(primaryType)) invalid();
+
+  const schema: Snip12Schema = { types, enumTypes, revision };
+  validateTypeGraph(schema);
+  validateTypedValue(schema, domainType, domain, 0);
+  validateTypedValue(schema, primaryType, data.message, 0);
   const chainId = readSnip12ChainId(domain.chainId);
   const typedData = data as unknown as TypedData;
   return { typedData, chainId, revision };

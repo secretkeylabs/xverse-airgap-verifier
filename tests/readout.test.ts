@@ -1,13 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { deflateSync, strToU8 } from 'fflate';
 import { hash as starknetHash } from 'starknet';
 import {
   AirGapDecodeError,
   decodeAirGapPayload,
   encodeAirGapMessage,
+  hashAirGapPayload,
+  formatAirGapHash,
   type AirGapInvokeV3,
 } from '../src/airgap';
-import { decodeErrorMessage, formatAirGapHash, formatUnits, maximumFee, verifyScannedText } from '../src/readout';
+import { type ReadoutField, decodeErrorMessage, formatUnits, maximumFee, verifyScannedText } from '../src/readout';
 import vectors from '../vendor/core/airgap/vectors.json';
 
 const MAINNET = '0x534e5f4d41494e';
@@ -43,10 +45,28 @@ function outsideWire() {
   };
 }
 
-function value(fields: { label: string; value: string }[], label: string) {
+function row(fields: ReadoutField[], label: string) {
   const field = fields.find((field) => field.label === label);
   expect(field, `Missing readout field ${label}`).toBeDefined();
-  return field!.value;
+  return field!;
+}
+
+function value(fields: ReadoutField[], label: string): string {
+  const result = row(fields, label).value;
+  if (typeof result !== 'string') throw new Error('Expected scalar readout');
+  return result;
+}
+
+function expectTree(field: ReadoutField, expected: unknown) {
+  if (expected !== null && typeof expected === 'object' && Object.keys(expected).length) {
+    expect(Array.isArray(field.value)).toBe(true);
+    const children = field.value as ReadoutField[];
+    expect(children.map((child) => child.label)).toEqual(Object.keys(expected).map((name) => JSON.stringify(name)));
+    for (const [label, child] of Object.entries(expected)) expectTree(row(children, JSON.stringify(label)), child);
+  } else {
+    expect(field.value).toBe(expected === '' || Array.isArray(expected) ? '(empty)' : JSON.stringify(expected));
+    expect(Boolean(field.placeholder)).toBe(expected === '' || Array.isArray(expected));
+  }
 }
 
 describe('verifying signed content before showing its readout', () => {
@@ -54,8 +74,7 @@ describe('verifying signed content before showing its readout', () => {
     const result = verifyScannedText(vector.encoded);
     expect(result.hash).toBe(vector.expectedHash);
     expect(result.payload).toEqual(decodeAirGapPayload(vector.encoded));
-    expect(result.network).toBe(vector.payload.chainId === MAINNET ? 'Mainnet' : 'Sepolia');
-    expect(result.readout.network).toBe(result.network);
+    expect(result.readout.network).toBe(vector.payload.chainId === MAINNET ? 'Mainnet' : 'Sepolia');
     expect(result.readout.kind).toBe(vector.payload.kind);
     expect(result.readout.title).toBe({
       invokeV3: 'Verify transaction', outsideExecution: 'Verify transaction',
@@ -63,20 +82,6 @@ describe('verifying signed content before showing its readout', () => {
       vaultPrivateKeyApproval: 'Verify vault private key approval',
     }[vector.payload.kind]);
     expect(result.readout.hashLabel).toBe(['invokeV3', 'deployAccountV3'].includes(vector.payload.kind) ? 'Transaction hash' : 'Message hash');
-  });
-
-  it.each(vectors.rejected)('refuses invalid content without a readout: $id', (vector) => {
-    expect(() => verifyScannedText(vector.encoded)).toThrow(expect.objectContaining({ code: vector.error }));
-  });
-
-  it.each(vectors.tampered)('changes the hash or refuses when a signed input changes: $id', (vector) => {
-    if ('error' in vector) {
-      expect(() => verifyScannedText(vector.encoded)).toThrow(expect.objectContaining({ code: vector.error }));
-    } else {
-      const original = vectors.valid.find((item) => item.id === vector.originalId)!;
-      expect(verifyScannedText(vector.encoded).hash).toBe(vector.expectedHash);
-      expect(verifyScannedText(vector.encoded).hash).not.toBe(original.expectedHash);
-    }
   });
 
   it.each([
@@ -118,6 +123,25 @@ describe('verifying signed content before showing its readout', () => {
 
 describe('exact transaction amounts and calls', () => {
   it.each([
+    [0n, 0, '0'],
+    [123n, 0, '123'],
+    [1234500n, 6, '1.2345'],
+    [1000000n, 6, '1'],
+    [100n, 6, '0.0001'],
+  ] as const)('formats %s with %s decimals as %s', (amount, decimals, expected) => {
+    expect(formatUnits(amount, decimals)).toBe(expected);
+  });
+
+  it.each([
+    [-1n, 18],
+    [1n, 1.5],
+    [1n, -1],
+    [1n, 19],
+  ] as const)('rejects invalid quantities: %s with %s decimals', (amount, decimals) => {
+    expect(() => formatUnits(amount, decimals)).toThrow(new RangeError('Invalid token quantity'));
+  });
+
+  it.each([
     [STRK, '0x0', '0x0', '0 STRK'],
     [STRK, '0x1', '0x0', '0.000000000000000001 STRK'],
     [USDC, '0x1', '0x0', '0.000001 USDC'],
@@ -127,6 +151,9 @@ describe('exact transaction amounts and calls', () => {
   ])('shows the signed transfer in full precision: %s %s %s', (contract, low, high, amount) => {
     const call = verifyScannedText(encode(invokeWire([[contract, TRANSFER, ['0x1234', low, high]]]))).readout.calls[0];
     expect(call.action).toBe('Transfer');
+    expect(call.caution).toBeUndefined();
+    expect(call.fields.find((row) => row.label === 'Token')!.caution).toBeUndefined();
+    for (const label of ['Amount', 'Raw amount']) expect(call.fields.find((row) => row.label === label)!.numeric).toBe(true);
     expect(value(call.fields, 'Amount')).toBe(amount);
     expect(value(call.fields, 'Recipient')).toBe('0x1234');
     expect(BigInt(value(call.fields, 'Contract address'))).toBe(BigInt(contract));
@@ -139,6 +166,8 @@ describe('exact transaction amounts and calls', () => {
   ])('distinguishes revoked, exact and unlimited approvals: %s %s', (low, high, action, amount) => {
     const call = verifyScannedText(encode(invokeWire([[STRK, APPROVE, ['0x1234', low, high]]]))).readout.calls[0];
     expect(call.action).toBe(action);
+    expect(call.caution).toBeUndefined();
+    expect(call.fields.find((row) => row.label === 'Amount')!.numeric).toBe(true);
     expect(value(call.fields, 'Amount')).toBe(amount);
     expect(value(call.fields, 'Spender')).toBe('0x1234');
   });
@@ -149,7 +178,11 @@ describe('exact transaction amounts and calls', () => {
       ['0x999', TRANSFER, ['0x1234', MAX_LIMB, MAX_LIMB]],
       ['0x999', APPROVE, ['0x1234', MAX_LIMB, MAX_LIMB]],
     ], SEPOLIA))).readout;
-    for (const call of readout.calls) expect(value(call.fields, 'Token')).toBe('Unknown token');
+    for (const call of readout.calls) {
+      expect(value(call.fields, 'Token')).toBe('Unknown token');
+      expect(call.fields.find((row) => row.label === 'Token')!.caution).toBe(true);
+      expect(call.caution).toBeUndefined();
+    }
     expect(value(readout.calls[0].fields, 'Amount')).toBe('1 raw units');
     expect(value(readout.calls[1].fields, 'Amount')).toBe(`${MAX_U256} raw units`);
     expect(value(readout.calls[2].fields, 'Amount')).toBe('Unlimited');
@@ -166,6 +199,7 @@ describe('exact transaction amounts and calls', () => {
   ] as [string, string, string[]][])('shows every raw argument when a call cannot be interpreted safely', (contract, selector, args) => {
     const call = verifyScannedText(encode(invokeWire([[contract, selector, args]]))).readout.calls[0];
     expect(call.action).toBe('Unrecognised call');
+    expect(call.caution).toBe(true);
     expect(value(call.fields, 'Contract address')).toBe(contract);
     expect(value(call.fields, 'Selector')).toBe(selector);
     expect(value(call.fields, 'Arguments (raw hex)')).toBe(args.length ? args.join('\n') : 'No arguments');
@@ -179,6 +213,7 @@ describe('exact transaction amounts and calls', () => {
 
   it('sums all three resource limits and the per-L2-gas tip in exact fri', () => {
     const result = verifyScannedText(encode(invokeWire()));
+    for (const label of ['Maximum fee', 'Maximum fee (fri)']) expect(result.readout.fields.find((row) => row.label === label)!.numeric).toBe(true);
     expect(value(result.readout.fields, 'Maximum fee')).toBe('0.000000000000000371 STRK');
     expect(value(result.readout.fields, 'Maximum fee (fri)')).toBe('371');
     expect(value(result.readout.fields, 'Vault address')).toBe('0x123');
@@ -199,6 +234,20 @@ describe('exact transaction amounts and calls', () => {
 });
 
 describe('kind-specific signed readouts', () => {
+  it('requires group values for disclosures and scalar values for presentation flags', () => {
+    expectTypeOf<{ label: string; value: string; disclosure: true }>().not.toExtend<ReadoutField>();
+    expectTypeOf<{ label: string; value: ReadoutField[]; numeric: true }>().not.toExtend<ReadoutField>();
+  });
+
+  it.each([
+    [253402300798n, '253402300798 (9999-12-31T23:59:58.000Z)'],
+    [253402300799n, '253402300799 (9999-12-31T23:59:59.000Z)'],
+    [253402300800n, '253402300800'],
+  ] as const)('shows the exact validity bound at %s seconds as %s', (seconds, expected) => {
+    const fields = verifyScannedText(encode({ ...outsideWire(), eb: `0x${seconds.toString(16)}` })).readout.fields;
+    expect(value(fields, 'Valid until')).toBe(expected);
+  });
+
   it('shows unrestricted caller, exact validity bounds and supplementary UTC dates', () => {
     const fields = verifyScannedText(encode(outsideWire())).readout.fields;
     expect(value(fields, 'Allowed caller')).toBe('Any caller');
@@ -221,9 +270,9 @@ describe('kind-specific signed readouts', () => {
     const fields = result.readout.fields;
     expect(value(fields, 'Vault address')).toBe(result.payload.vaultAddress);
     expect(value(fields, 'Primary type')).toBe(result.payload.typedData.primaryType);
-    expect(JSON.parse(value(fields, 'Domain'))).toEqual(result.payload.typedData.domain);
-    expect(JSON.parse(value(fields, 'Message'))).toEqual(result.payload.typedData.message);
-    expect(JSON.parse(value(fields, 'Type definitions'))).toEqual(result.payload.typedData.types);
+    expectTree(row(fields, 'Domain'), result.payload.typedData.domain);
+    expectTree(row(fields, 'Message'), result.payload.typedData.message);
+    expectTree(row(fields, 'Type definitions'), result.payload.typedData.types);
     expect(result.readout.calls).toEqual([]);
   });
 
@@ -236,8 +285,32 @@ describe('kind-specific signed readouts', () => {
       items: [{ text: '<img src=x onerror=alert(1)>', nonce: '0x1' }, { text: '', nonce: '0x2' }],
     };
     const fields = verifyScannedText(encodeAirGapMessage(payload)).readout.fields;
-    expect(value(fields, 'Message')).toContain('<script>');
-    expect(JSON.parse(value(fields, 'Message'))).toEqual(payload.typedData.message);
+    const message = row(fields, 'Message').value as ReadoutField[];
+    expect(value(row(message, '"details"').value as ReadoutField[], '"text"')).toContain('<script>');
+    expectTree(row(fields, 'Message'), payload.typedData.message);
+  });
+
+  it('distinguishes empty values and literal (empty) strings throughout nested signed messages', () => {
+    const vector = vectors.valid.find((vector) => vector.id === 'message-sepolia')!;
+    const payload = decodeAirGapPayload(vector.encoded);
+    if (payload.kind !== 'message') throw new Error('Expected message');
+    payload.typedData.types.Request = [
+      { name: 'text', type: 'string' },
+      { name: 'tags', type: 'string*' },
+      { name: 'details', type: 'Details' },
+      { name: 'items', type: 'Details*' },
+    ];
+    payload.typedData.types.Details.push({ name: 'tags', type: 'string*' });
+    payload.typedData.message = {
+      text: '', tags: [],
+      details: { text: '', nonce: '0x0', tags: [] },
+      items: [{ text: 'Keep <img src=x>', nonce: '0x1', tags: ['', '(empty)', 'keep'] }],
+    };
+    const expectedHash = hashAirGapPayload(payload);
+    const result = verifyScannedText(encodeAirGapMessage(payload));
+    expectTree(row(result.readout.fields, 'Message'), payload.typedData.message);
+    expect(result.payload).toEqual(payload);
+    expect(result.hash).toBe(expectedHash);
   });
 
   it('does not present unused message type definitions as signed content', () => {
@@ -249,6 +322,53 @@ describe('kind-specific signed readouts', () => {
     const changed = verifyScannedText(encodeAirGapMessage(payload));
     expect(changed.hash).toBe(original.hash);
     expect(changed.readout).toEqual(original.readout);
+  });
+
+  it.each([
+    ['\u202E\u200B\uFEFF\uFE0F\u{E0001}', '\\u{202E}\\u{200B}\\u{FEFF}\\u{FE0F}\\u{E0001}'],
+    ['\u2028', '\\u{2028}'],
+    ['\u2029', '\\u{2029}'],
+  ])('escapes signed type names, selectors and message values as %j → %s without changing the hash', (controls, escaped) => {
+    const vector = vectors.valid.find((vector) => vector.id === 'message-sepolia')!;
+    const payload = decodeAirGapPayload(vector.encoded);
+    if (payload.kind !== 'message') throw new Error('Expected message');
+    const primaryType = `Request${controls}`;
+    const member = `text 中文${controls}`;
+    payload.typedData.primaryType = primaryType;
+    payload.typedData.types[primaryType] = [
+      { name: member, type: 'string' },
+      { name: 'entrypoint', type: 'selector' },
+    ];
+    payload.typedData.message = { [member]: 'Pay', entrypoint: `approve${controls}` };
+    const expectedHash = hashAirGapPayload(payload);
+    const result = verifyScannedText(encodeAirGapMessage(payload));
+    expect(value(result.readout.fields, 'Primary type')).toBe(`Request${escaped}`);
+    const message = row(result.readout.fields, 'Message').value as ReadoutField[];
+    expect(message.map((field) => field.label)).toContain(`"text 中文${escaped}"`);
+    expect(value(message, '"entrypoint"')).toBe(`"approve${escaped}"`);
+    const types = row(result.readout.fields, 'Type definitions');
+    expect(types.disclosure).toBe(true);
+    const members = row(types.value as ReadoutField[], `"Request${escaped}"`).value as ReadoutField[];
+    expect(value(members[0].value as ReadoutField[], '"name"')).toBe(`"text 中文${escaped}"`);
+    expect(result.payload).toEqual(payload);
+    expect(result.hash).toBe(expectedHash);
+  });
+
+  it.each([
+    ['\t', '\\t'], ['\n', '\\n'], ['\r', '\\r'], ['\u0000', '\\u0000'], ['\u001F', '\\u001f'],
+    ['\u007F', '\\u{7F}'], ['\u0085', '\\u{85}'],
+  ])('escapes the primary-type control %j as %s without adding quotes or changing the hash', (control, escaped) => {
+    const vector = vectors.valid.find((vector) => vector.id === 'message-sepolia')!;
+    const payload = decodeAirGapPayload(vector.encoded);
+    if (payload.kind !== 'message') throw new Error('Expected message');
+    const primaryType = `Request${control}Name`;
+    payload.typedData.types[primaryType] = payload.typedData.types.Request;
+    payload.typedData.primaryType = primaryType;
+    const expectedHash = hashAirGapPayload(payload);
+    const result = verifyScannedText(encodeAirGapMessage(payload));
+    expect(value(result.readout.fields, 'Primary type')).toBe(`Request${escaped}Name`);
+    expect(result.payload).toEqual(payload);
+    expect(result.hash).toBe(expectedHash);
   });
 
   it('includes all signed custom type definitions reached through enum variants and tuple members', () => {
@@ -267,8 +387,8 @@ describe('kind-specific signed readouts', () => {
       message: { operation: { Transfer: [{ recipient: '0x1234' }, '9007199254740993'] } },
     };
     const fields = verifyScannedText(encodeAirGapMessage(payload)).readout.fields;
-    expect(JSON.parse(value(fields, 'Type definitions'))).toEqual(payload.typedData.types);
-    expect(JSON.parse(value(fields, 'Message'))).toEqual(payload.typedData.message);
+    expectTree(row(fields, 'Type definitions'), payload.typedData.types);
+    expectTree(row(fields, 'Message'), payload.typedData.message);
   });
 
   it('shows deployment class, all constructor data, address and the same exact fee calculation', () => {
@@ -282,14 +402,16 @@ describe('kind-specific signed readouts', () => {
     expect(result.readout.calls).toEqual([]);
   });
 
-  it('shows all member keys and the signer and limits the no-funds statement to private-key approval', () => {
+  it('shows all member keys and the signer and states only matching private-key approvals do not move funds', () => {
     for (const vector of vectors.valid) {
       const { payload, readout } = verifyScannedText(vector.encoded);
       if (payload.kind === 'vaultPrivateKeyApproval') {
         expect(value(readout.fields, 'Vault address')).toBe(payload.vaultAddress);
         expect(value(readout.fields, 'Member public keys')).toBe(payload.memberPublicKeys.join('\n'));
         expect(value(readout.fields, 'Signer public key')).toBe(payload.signerPublicKey);
-        expect(readout.statement).toBe('A matching approval of this kind does not move funds.');
+        expect(readout.statement).toContain('A matching approval of this kind does not move funds.');
+        expect(readout.statement).toContain("This approval seals and submits an encrypted viewing-key share for the vault's members.");
+        expect(readout.statement).toContain('Approve only if you started this setup.');
       } else expect(readout.statement).toBeUndefined();
     }
   });

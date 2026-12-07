@@ -1,9 +1,10 @@
 import { OutsideExecutionTypesV2, typedData as snip12, type TypedData } from 'starknet';
-import { OUTSIDE_EXECUTION_DOMAIN_NAME, parseOutsideExecutionTypedData } from '../starknet/outsideExecution';
+import { OUTSIDE_EXECUTION_DOMAIN_NAME, parseOutsideExecutionTypedData } from '../starknet/outsideExecutionParser';
 import {
   AIR_GAP_MAX_NODES,
   AirGapDecodeError,
   assertKeys,
+  formatFeltHash,
   invalid,
   quantityHex,
   readChainId,
@@ -144,6 +145,6 @@ export function hashAirGapOutsideExecution(payload: AirGapOutsideExecution): str
     readSigningJson(payload);
     const decoded = decodeAirGapOutsideExecution(toWire(payload));
     const result = snip12.getMessageHash(typedDataFor(decoded), decoded.vaultAddress);
-    return `0x${BigInt(result).toString(16).padStart(64, '0')}`;
+    return formatFeltHash(result);
   });
 }

@@ -1,5 +1,3 @@
-
-
 export type StarknetMultisigCall = {
   contractAddress: string;
   entrypoint: string;
