@@ -9,7 +9,7 @@ import {
   formatAirGapHash,
   type AirGapInvokeV3,
 } from '../src/airgap';
-import { type ReadoutField, decodeErrorMessage, formatUnits, maximumFee, verifyScannedText } from '../src/readout';
+import { type ReadoutField, decodeErrorMessage, formatUnits, groupThousands, maximumFee, verifyScannedText } from '../src/readout';
 import vectors from '../vendor/core/airgap/vectors.json';
 
 const MAINNET = '0x534e5f4d41494e';
@@ -20,7 +20,7 @@ const TRANSFER = starknetHash.getSelectorFromName('transfer');
 const APPROVE = starknetHash.getSelectorFromName('approve');
 const MAX_LIMB = '0xffffffffffffffffffffffffffffffff';
 const MAX_U256 = '115792089237316195423570985008687907853269984665640564039457584007913129639935';
-const MAX_STRK = '115792089237316195423570985008687907853269984665640564039457.584007913129639935';
+const MAX_STRK = '115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457.584007913129639935';
 
 function encode(wire: unknown) {
   return `XVAG:${Buffer.from(deflateSync(strToU8(JSON.stringify(wire)))).toString('base64')}`;
@@ -57,6 +57,18 @@ function value(fields: ReadoutField[], label: string): string {
   return result;
 }
 
+const CALL_HEADER = /^Call \d+ of \d+$/;
+
+/** Rebuilds each call's cards from the display order: a single call is spread around the sender. */
+function callViews(fields: ReadoutField[]) {
+  const headers = fields.flatMap((field, index) => (CALL_HEADER.test(field.label) ? [index] : []));
+  return headers.map((start, index) => ({
+    action: fields[start].value,
+    caution: fields[start].caution,
+    fields: headers.length === 1 ? fields : fields.slice(start + 1, headers[index + 1] ?? fields.length),
+  }));
+}
+
 function expectTree(field: ReadoutField, expected: unknown) {
   if (expected !== null && typeof expected === 'object' && Object.keys(expected).length) {
     expect(Array.isArray(field.value)).toBe(true);
@@ -75,7 +87,8 @@ describe('verifying signed content before showing its readout', () => {
     const result = verifyScannedText(vector.encoded);
     expect(result.hash).toBe(vector.expectedHash);
     expect(result.payload).toEqual(decodeAirGapPayload(vector.encoded));
-    expect(result.readout.network).toBe(vector.payload.chainId === MAINNET ? 'Mainnet' : 'Sepolia');
+    expect(value(result.readout.fields, 'Network')).toBe('Starknet');
+    expect(row(result.readout.fields, 'Network').sub).toBe(vector.payload.chainId === MAINNET ? 'Mainnet' : 'Sepolia');
     expect(result.readout.kind).toBe(vector.payload.kind);
     expect(result.readout.title).toBe({
       invokeV3: 'Verify transaction', outsideExecution: 'Verify transaction',
@@ -148,16 +161,29 @@ describe('exact transaction amounts and calls', () => {
     [USDC_E, '0x1', '0x0', '0.000001 USDC.e'],
     [USDC_E, '0x12d644', '0x0', '1.2345 USDC.e'],
     [STRK, MAX_LIMB, MAX_LIMB, `${MAX_STRK} STRK`],
-    [USDC_E, MAX_LIMB, MAX_LIMB, '115792089237316195423570985008687907853269984665640564039457584007913129.639935 USDC.e'],
+    [USDC_E, MAX_LIMB, MAX_LIMB, '115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457,584,007,913,129.639935 USDC.e'],
   ])('shows the signed transfer in full precision: %s %s %s', (contract, low, high, amount) => {
-    const call = verifyScannedText(encode(invokeWire([[contract, TRANSFER, ['0x1234', low, high]]]))).readout.calls[0];
+    const [call] = callViews(verifyScannedText(encode(invokeWire([[contract, TRANSFER, ['0x1234', low, high]]]))).readout.fields);
     expect(call.action).toBe('Transfer');
     expect(call.caution).toBeUndefined();
-    expect(call.fields.find((row) => row.label === 'Token')!.caution).toBeUndefined();
-    for (const label of ['Amount', 'Raw amount']) expect(call.fields.find((row) => row.label === label)!.numeric).toBe(true);
+    expect(row(call.fields, 'Token contract').caution).toBeUndefined();
+    expect(row(call.fields, 'Amount').numeric).toBe(true);
+    expect(row(call.fields, 'Amount').caution).toBeUndefined();
+    expect(row(call.fields, 'Amount').icon).toBe(contract === STRK ? 'STRK' : 'USDC.e');
     expect(value(call.fields, 'Amount')).toBe(amount);
     expect(value(call.fields, 'Recipient')).toBe('0x1234');
-    expect(BigInt(value(call.fields, 'Contract address'))).toBe(BigInt(contract));
+    expect(BigInt(row(call.fields, 'Token contract').detail!)).toBe(BigInt(contract));
+    expect(call.fields.map((field) => field.label)).not.toContain('Raw amount');
+  });
+
+  it.each([
+    ['0', '0'],
+    ['999', '999'],
+    ['1000', '1,000'],
+    ['1234567.000001', '1,234,567.000001'],
+    ['0.0001234', '0.0001234'],
+  ])('groups the whole part of %s as %s', (amount, expected) => {
+    expect(groupThousands(amount)).toBe(expected);
   });
 
   it.each([
@@ -165,12 +191,31 @@ describe('exact transaction amounts and calls', () => {
     ['0x1', '0x0', 'Approve', '0.000000000000000001 STRK'],
     [MAX_LIMB, MAX_LIMB, 'Approve', 'Unlimited'],
   ])('distinguishes revoked, exact and unlimited approvals: %s %s', (low, high, action, amount) => {
-    const call = verifyScannedText(encode(invokeWire([[STRK, APPROVE, ['0x1234', low, high]]]))).readout.calls[0];
+    const [call] = callViews(verifyScannedText(encode(invokeWire([[STRK, APPROVE, ['0x1234', low, high]]]))).readout.fields);
     expect(call.action).toBe(action);
     expect(call.caution).toBeUndefined();
-    expect(call.fields.find((row) => row.label === 'Amount')!.numeric).toBe(true);
+    expect(row(call.fields, 'Amount').numeric).toBe(true);
     expect(value(call.fields, 'Amount')).toBe(amount);
     expect(value(call.fields, 'Spender')).toBe('0x1234');
+  });
+
+  it.each([
+    [STRK, APPROVE, 'Approve', undefined],
+    ['0x999', TRANSFER, 'Transfer', true],
+  ] as const)('opens a single %s call with its action and flags an unknown token on the amount', (contract, selector, action, caution) => {
+    const fields = verifyScannedText(encode(invokeWire([[contract, selector, ['0x1234', '0x1', '0x0']]]))).readout.fields;
+    expect(fields.slice(0, 2).map((field) => [field.label, field.value])).toEqual([
+      ['Call 1 of 1', action], ['Amount', contract === STRK ? '0.000000000000000001 STRK' : '1 raw units'],
+    ]);
+    expect(fields[1].caution).toBe(caution);
+  });
+
+  it('opens a single unrecognised call with its caution header before the summary cards', () => {
+    const fields = verifyScannedText(encode(invokeWire([[STRK, '0x123', ['0x1']]]))).readout.fields;
+    expect(fields.map((field) => field.label)).toEqual([
+      'Call 1 of 1', 'Vault (sender)', 'Network', 'Network fee', 'Nonce', 'Contract address', 'Selector', 'Arguments (raw hex)',
+    ]);
+    expect(fields[0]).toMatchObject({ value: 'Unrecognised call', caution: true });
   });
 
   it('keeps unknown and wrong-network token amounts in exact raw units', () => {
@@ -179,15 +224,18 @@ describe('exact transaction amounts and calls', () => {
       ['0x999', TRANSFER, ['0x1234', MAX_LIMB, MAX_LIMB]],
       ['0x999', APPROVE, ['0x1234', MAX_LIMB, MAX_LIMB]],
     ], SEPOLIA))).readout;
-    for (const call of readout.calls) {
-      expect(value(call.fields, 'Token')).toBe('Unknown token');
-      expect(call.fields.find((row) => row.label === 'Token')!.caution).toBe(true);
+    const calls = callViews(readout.fields);
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(value(call.fields, 'Token contract')).toBe('Unknown token');
+      expect(row(call.fields, 'Token contract').caution).toBe(true);
+      expect(row(call.fields, 'Amount').icon).toBeNull();
+      expect(row(call.fields, 'Amount').caution).toBe(true);
       expect(call.caution).toBeUndefined();
     }
-    expect(value(readout.calls[0].fields, 'Amount')).toBe('1 raw units');
-    expect(value(readout.calls[1].fields, 'Amount')).toBe(`${MAX_U256} raw units`);
-    expect(value(readout.calls[2].fields, 'Amount')).toBe('Unlimited');
-    expect(value(readout.calls[2].fields, 'Raw amount')).toBe(MAX_U256);
+    expect(value(calls[0].fields, 'Amount')).toBe('1 raw units');
+    expect(value(calls[1].fields, 'Amount')).toBe(`${MAX_U256} raw units`);
+    expect(value(calls[2].fields, 'Amount')).toBe('Unlimited');
   });
 
   it.each([
@@ -198,7 +246,7 @@ describe('exact transaction amounts and calls', () => {
     [STRK, TRANSFER, ['0x1234', '0x100000000000000000000000000000000', '0x0']],
     [STRK, TRANSFER, ['0x1234', '0x0', '0x100000000000000000000000000000000']],
   ] as [string, string, string[]][])('shows every raw argument when a call cannot be interpreted safely', (contract, selector, args) => {
-    const call = verifyScannedText(encode(invokeWire([[contract, selector, args]]))).readout.calls[0];
+    const [call] = callViews(verifyScannedText(encode(invokeWire([[contract, selector, args]]))).readout.fields);
     expect(call.action).toBe('Unrecognised call');
     expect(call.caution).toBe(true);
     expect(value(call.fields, 'Contract address')).toBe(contract);
@@ -208,16 +256,31 @@ describe('exact transaction amounts and calls', () => {
 
   it('shows all calls in signed order, including a fee payment', () => {
     const readout = verifyScannedText(vectors.valid.find((vector) => vector.id === 'outsideExecution-sepolia')!.encoded).readout;
-    expect(readout.calls.map((call) => call.action)).toEqual(['Approve', 'Unrecognised call', 'Transfer']);
-    expect(value(readout.calls[2].fields, 'Amount')).toBe('0.1875 USDC');
+    const calls = callViews(readout.fields);
+    expect(calls.map((call) => call.action)).toEqual(['Approve', 'Unrecognised call', 'Transfer']);
+    expect(value(calls[2].fields, 'Amount')).toBe('0.1875 USDC');
+    expect(readout.fields.slice(0, 2).map((field) => field.label)).toEqual(['Vault (sender)', 'Network']);
+  });
+
+  it.each([
+    ['0xe8d4a51000', 'Up to 0.000001 STRK'],
+    ['0xe8d4a51001', 'Up to 0.000002 STRK'],
+    ['0x3635c9adc5dea00000', 'Up to 1,000 STRK'],
+  ])('rounds a maximum fee of %s fri up to %s', (price, expected) => {
+    const wire = { ...invokeWire(), r: [['0x1', price], ['0x0', '0x0'], ['0x0', '0x0']], t: '0x0' };
+    expect(value(verifyScannedText(encode(wire)).readout.fields, 'Network fee')).toBe(expected);
   });
 
   it('sums all three resource limits and the per-L2-gas tip in exact fri', () => {
     const result = verifyScannedText(encode(invokeWire()));
-    for (const label of ['Maximum fee', 'Maximum fee (fri)']) expect(result.readout.fields.find((row) => row.label === label)!.numeric).toBe(true);
-    expect(value(result.readout.fields, 'Maximum fee')).toBe('0.000000000000000371 STRK');
-    expect(value(result.readout.fields, 'Maximum fee (fri)')).toBe('371');
-    expect(value(result.readout.fields, 'Vault address')).toBe('0x123');
+    expect(row(result.readout.fields, 'Network fee').numeric).toBe(true);
+    // 371 fri rounds up to the next millionth of a STRK, so "Up to" never understates the signed maximum.
+    expect(value(result.readout.fields, 'Network fee')).toBe('Up to 0.000001 STRK');
+    expect(result.readout.fields.map((field) => field.label)).not.toContain('Maximum fee (fri)');
+    expect(value(result.readout.fields, 'Vault (sender)')).toBe('0x123');
+    expect(result.readout.fields.map((field) => field.label)).toEqual([
+      'Call 1 of 1', 'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Network fee', 'Nonce', 'Token contract',
+    ]);
     expect(value(result.readout.fields, 'Nonce')).toBe('9007199254740993');
     const bounds = {
       l1_gas: { max_amount: '0xffffffffffffffff', max_price_per_unit: '0xffffffffffffffffffffffffffffffff' },
@@ -255,7 +318,10 @@ describe('kind-specific signed readouts', () => {
     expect(value(fields, 'Valid from')).toBe('0 (1970-01-01T00:00:00.000Z)');
     expect(value(fields, 'Valid until')).toBe('1893456000 (2030-01-01T00:00:00.000Z)');
     expect(value(fields, 'Outside-execution nonce')).toBe('9007199254740993');
-    expect(fields.map((field) => field.label)).toEqual(['Vault address', 'Allowed caller', 'Valid from', 'Valid until', 'Outside-execution nonce']);
+    expect(fields.map((field) => field.label)).toEqual([
+      'Call 1 of 1', 'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Allowed caller', 'Valid from', 'Valid until',
+      'Outside-execution nonce', 'Token contract',
+    ]);
   });
 
   it('shows a restricted caller in full and huge validity bounds without numeric or date loss', () => {
@@ -274,7 +340,7 @@ describe('kind-specific signed readouts', () => {
     expectTree(row(fields, 'Domain'), result.payload.typedData.domain);
     expectTree(row(fields, 'Message'), result.payload.typedData.message);
     expectTree(row(fields, 'Type definitions'), result.payload.typedData.types);
-    expect(result.readout.calls).toEqual([]);
+    expect(callViews(fields)).toEqual([]);
   });
 
   it('preserves hostile text, nested custom fields and all array items without running or truncating them', () => {
@@ -411,8 +477,10 @@ describe('kind-specific signed readouts', () => {
     expect(value(result.readout.fields, 'Vault address')).toBe(result.payload.accountAddress);
     expect(value(result.readout.fields, 'Account class')).toBe(result.payload.classHash);
     expect(value(result.readout.fields, 'Constructor data')).toBe(result.payload.constructorCalldata.join('\n'));
-    expect(value(result.readout.fields, 'Maximum fee (fri)')).toBe(maximumFee(result.payload).toString());
-    expect(result.readout.calls).toEqual([]);
+    const fri = maximumFee(result.payload);
+    const shown = (fri + 10n ** 12n - 1n) / 10n ** 12n * 10n ** 12n;
+    expect(value(result.readout.fields, 'Network fee')).toBe(`Up to ${groupThousands(formatUnits(shown, 18))} STRK`);
+    expect(callViews(result.readout.fields)).toEqual([]);
   });
 
   it('shows all member keys and the signer and states only matching private-key approvals do not move funds', () => {

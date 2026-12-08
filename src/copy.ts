@@ -22,7 +22,10 @@ export const COPY = {
   scanInstruction: "Point this device's camera at the QR code on your computer.",
   scanAnother: 'Scan another',
   tryAgain: 'Try again',
+  structured: 'Structured',
   rawData: 'Raw data',
+  connectionQualifier: ' (as reported by this browser)',
+  safetyNote: 'This page holds no keys and never asks for a seed phrase. It makes no network requests.',
   rawSubtitle: 'The decoded payload, normalized for hashing.',
   unknownToken: 'Unknown token',
 } as const;

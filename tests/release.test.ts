@@ -92,7 +92,7 @@ describe('downloadable verifier', () => {
       'script-src': ["'unsafe-inline'"],
       'style-src': ["'unsafe-inline'"],
       'connect-src': ["'none'"],
-      'font-src': ["'none'"],
+      'font-src': ['data:'],
       'img-src': ['data:', 'blob:'],
       'media-src': ['blob:'],
       'worker-src': ["'none'"],

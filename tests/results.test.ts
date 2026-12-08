@@ -20,8 +20,29 @@ describe('verification results', () => {
   afterEach(() => { app.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
   function scan(code = vectors.valid[0].encoded) { deliverScan(code); }
+  /** A term's own label text, without a token icon or a numbered path. */
+  function labelOf(term: Element) {
+    return [...term.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('');
+  }
   function field(label: string) {
-    return [...document.querySelectorAll('dt')].find((node) => node.firstChild?.textContent === label)?.nextElementSibling?.textContent;
+    return [...document.querySelectorAll('dt')].find((node) => labelOf(node) === label)?.nextElementSibling?.textContent;
+  }
+  function expectCards(list: Element, rows: ReadoutField[]) {
+    expect(list.tagName).toBe('DL');
+    expect(list.className).toBe('cards');
+    expect(list.children).toHaveLength(rows.length);
+    for (const [index, row] of rows.entries()) {
+      const card = list.children[index];
+      expect(card.className).toBe(row.row ? 'card is-row' : 'card');
+      const [term, value, detail] = card.children;
+      expect(term.tagName).toBe('DT');
+      expect(labelOf(term)).toBe(row.label);
+      expect(value.tagName).toBe('DD');
+      if (Array.isArray(row.value)) expectFields(value.firstElementChild!, row.value);
+      else expect(value.textContent).toBe(row.value + (row.sub ?? ''));
+      expect(detail?.textContent).toBe(Array.isArray(row.value) ? undefined : row.detail);
+      expect(card.querySelector('.token-icon') !== null).toBe(!Array.isArray(row.value) && row.icon !== undefined);
+    }
   }
   function expectFields(list: Element, rows: ReadoutField[]) {
     expect(list.tagName).toBe('DL');
@@ -36,7 +57,6 @@ describe('verification results', () => {
       else expect(value.textContent).toBe(row.value);
     }
   }
-  function copyStatus() { return document.querySelector('.hash-card [role="status"]')!; }
 
   it.each(vectors.valid)('shows the signed readout for $id with the hash card first and title focused', (vector) => {
     scan(vector.encoded);
@@ -46,40 +66,39 @@ describe('verification results', () => {
     expect(title.textContent).toBe(readout.title);
     expect(document.activeElement).toBe(title);
     expect(title.tabIndex).toBe(-1);
-    expect(title.nextElementSibling!.className).toBe('hash-card');
+    const [tabs, summary, raw, dock] = [...result.children].slice(1) as HTMLElement[];
+    expect(tabs.getAttribute('role')).toBe('tablist');
+    expect(summary.firstElementChild!.className).toBe('hash-card');
+    expect(summary.hidden).toBe(false);
+    expect(raw.hidden).toBe(true);
     expect(result.querySelector('.hash-card h3')!.textContent).toBe(readout.hashLabel);
-    expect(result.querySelector('.network')!.textContent).toBe(readout.network);
-    expectFields(result.querySelector('.signed-details > dl')!, readout.fields.filter((row) => !row.disclosure));
+    expect(result.querySelector('.network')).toBeNull();
+    expectCards(result.querySelector('.signed-details > dl')!, readout.fields.filter((row) => !row.disclosure));
     for (const row of readout.fields.filter((row) => row.disclosure)) {
       const disclosure = result.querySelector('.signed-details details')!;
       expect(disclosure.querySelector('summary')!.textContent).toBe(row.label);
       expectFields(disclosure.querySelector('dl')!, row.value as ReadoutField[]);
     }
-    for (const [index, call] of readout.calls.entries()) {
-      const rendered = result.querySelectorAll('.call')[index];
-      expect(rendered.querySelector('h4')!.textContent).toBe(call.action);
-      expect([...rendered.querySelectorAll('dd')].map((node) => node.textContent)).toEqual(call.fields.map((row) => row.value));
-    }
     if (readout.statement) expect(result.textContent).toContain(readout.statement);
-    expect([...result.children]).toEqual([title, result.querySelector('.hash-card'), result.querySelector('.signed-details'), result.querySelector('.result-actions')]);
-    expect([...document.querySelectorAll('button')].map((node) => node.textContent)).toEqual(['Copy hash', 'Raw data', 'Scan another']);
+    expect(result.children).toHaveLength(5);
+    expect(dock.className).toBe('dock');
+    expect([...document.querySelectorAll('button')].map((node) => node.textContent)).toEqual(['Structured', 'Raw data', 'Scan another']);
+    expect(document.body.classList.contains('showing-result')).toBe(true);
+    expect(getComputedStyle(document.querySelector('footer')!).display).toBe('none');
   });
 
-  it('keeps Scan another in normal flow after the result in both views', () => {
+  it('pins Scan another in the bottom dock in both views', () => {
     scan(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
     const rescan = button('Scan another');
     const result = document.querySelector('#scan-result')!;
-    expect(result.contains(rescan)).toBe(true);
-    expect(rescan.parentElement!.className).toBe('result-actions');
-    expect(['absolute', 'fixed', 'sticky']).not.toContain(getComputedStyle(rescan).position);
+    expect(rescan.parentElement!.className).toBe('dock');
+    expect(result.lastElementChild).toBe(rescan.parentElement);
+    expect(getComputedStyle(rescan.parentElement!).position).toBe('sticky');
     button('Raw data').click();
-    expect(result.contains(rescan)).toBe(true);
-    expect(rescan.parentElement!.className).toBe('result-actions');
-    expect(['absolute', 'fixed', 'sticky']).not.toContain(getComputedStyle(rescan).position);
-    button('Back').click();
-    expect(document.activeElement).toBe(button('Raw data'));
-    expect(result.contains(rescan)).toBe(true);
-    expect(rescan.parentElement!.className).toBe('result-actions');
+    expect(rescan.isConnected).toBe(true);
+    expect(rescan.parentElement!.className).toBe('dock');
+    button('Structured').click();
+    expect(rescan.parentElement!.className).toBe('dock');
   });
 
   it('renders nested message fields and signed types as definition lists with a native disclosure', () => {
@@ -193,8 +212,7 @@ describe('verification results', () => {
   it('keeps Scan another after the readout and clears the result before restarting', () => {
     scan();
     const control = button('Scan another');
-    expect(['absolute', 'fixed', 'sticky']).not.toContain(getComputedStyle(control).position);
-    expect(document.querySelector('#scan-result .result-actions')!.lastElementChild).toBe(control);
+    expect(document.querySelector('#scan-result .dock')!.lastElementChild).toBe(control);
     expect(document.querySelectorAll('#screen button')).toHaveLength(3);
     camera.start.mockImplementationOnce(async () => {
       expect(document.querySelector('.hash-card')).toBeNull();
@@ -206,23 +224,14 @@ describe('verification results', () => {
     expect(document.querySelector('video')).not.toBeNull();
   });
 
-  it('makes Scan another primary and Copy hash and Raw data secondary', () => {
+  it('makes Scan another the only primary button and the views tabs', () => {
     scan();
-    expect(button('Scan another').classList.contains('secondary')).toBe(false);
-    expect(button('Copy hash').classList.contains('secondary')).toBe(true);
-    expect(button('Raw data').classList.contains('secondary')).toBe(true);
-  });
-
-  it('cancels copy feedback when the result is replaced', async () => {
-    vi.useFakeTimers();
-    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    scan();
-    button('Copy hash').click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(1);
-    button('Scan another').click();
-    camera.callbacks!.onState('scanning');
-    expect(vi.getTimerCount()).toBe(0);
+    expect(button('Scan another').getAttribute('role')).toBeNull();
+    for (const label of ['Structured', 'Raw data']) expect(button(label).getAttribute('role')).toBe('tab');
+    expect(button('Structured').getAttribute('aria-selected')).toBe('true');
+    expect(button('Raw data').getAttribute('aria-selected')).toBe('false');
+    expect(document.querySelector('.copy-status')).toBeNull();
+    expect([...document.querySelectorAll('button')].map((node) => node.textContent)).not.toContain('Copy hash');
   });
 
   it('shows the recomputed hash as sixteen uppercase, unprefixed, zero-padded groups read in order', () => {
@@ -236,67 +245,33 @@ describe('verification results', () => {
     expect(document.body.textContent).toContain('Compare with your Ledger screen. Sign only if every character matches.');
   });
 
-  it('copies exactly the displayed hash and announces Copied for two seconds without moving focus', async () => {
-    vi.useFakeTimers();
-    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  it('switches to the decoded payload and back without rebuilding the result', () => {
     scan();
-    const copy = button('Copy hash');
-    copy.focus();
-    copy.click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(copyStatus().textContent).toBe('Copied');
-    expect(write).toHaveBeenCalledExactlyOnceWith(formatAirGapHash(vectors.valid[0].expectedHash));
-    expect(document.activeElement).toBe(copy);
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(copyStatus().textContent).toBe('Copied');
-    await vi.advanceTimersByTimeAsync(1);
-    expect(copyStatus().textContent).toBe('');
-  });
-
-  it.each(['missing', 'denied'] as const)('reports Couldn\'t copy when clipboard access is %s', async (outcome) => {
-    if (outcome === 'missing') vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
-    else vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Permission denied'));
-    scan();
-    button('Copy hash').click();
-    await vi.waitFor(() => expect(copyStatus().textContent).toBe("Couldn't copy"));
-  });
-
-  it('announces repeated copies and restarts the two-second feedback window', async () => {
-    vi.useFakeTimers();
-    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    scan();
-    button('Copy hash').click();
-    await vi.advanceTimersByTimeAsync(0);
-    const firstAnnouncement = copyStatus().textContent;
-    await vi.advanceTimersByTimeAsync(1000);
-    button('Copy hash').click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(copyStatus().textContent.trim()).toBe('Copied');
-    expect(copyStatus().textContent).not.toBe(firstAnnouncement);
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(copyStatus().textContent.trim()).toBe('Copied');
-    await vi.advanceTimersByTimeAsync(1);
-    expect(copyStatus().textContent).toBe('');
-  });
-
-  it('shows the decoded payload as text and Back restores the same result and focus to Raw data', () => {
-    scan();
-    const title = document.querySelector('#scan-result h2');
-    const hash = document.querySelector('.hash-grid');
+    const title = document.querySelector('#scan-result h2')!;
+    const hash = document.querySelector('.hash-grid')!;
     const raw = button('Raw data');
     raw.click();
-    expect(document.querySelector('#scan-result h2')!.textContent).toBe('Raw data');
-    expect(document.activeElement).toBe(document.querySelector('#scan-result h2'));
+    expect(title.textContent).toBe('Raw data');
+    expect(raw.getAttribute('aria-selected')).toBe('true');
     expect(document.body.textContent).toContain('The decoded payload, normalized for hashing.');
     expect(document.querySelector('#scan-result pre')!.textContent).toBe(JSON.stringify(decodeAirGapPayload(vectors.valid[0].encoded), null, 2));
-    expect(document.querySelector('.hash-card')).toBeNull();
-    const back = button('Back');
-    expect(back.compareDocumentPosition(document.querySelector('pre')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    button('Back').click();
-    expect(document.querySelector('#scan-result h2')).toBe(title);
+    expect(hash.closest<HTMLElement>('[role="tabpanel"]')!.hidden).toBe(true);
+    expect(document.querySelector('pre')!.closest<HTMLElement>('[role="tabpanel"]')!.hidden).toBe(false);
+    button('Structured').click();
+    expect(title.textContent).toBe(verifyScannedText(vectors.valid[0].encoded).readout.title);
     expect(document.querySelector('.hash-grid')).toBe(hash);
-    expect(document.activeElement).toBe(raw);
+    expect(hash.closest<HTMLElement>('[role="tabpanel"]')!.hidden).toBe(false);
     expect(camera.start).toHaveBeenCalledOnce();
+  });
+
+  it('moves between the two tabs with the arrow keys', () => {
+    scan();
+    button('Structured').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(button('Raw data'));
+    expect(button('Raw data').getAttribute('aria-selected')).toBe('true');
+    button('Raw data').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(document.activeElement).toBe(button('Structured'));
+    expect(button('Structured').getAttribute('aria-selected')).toBe('true');
   });
 
   it.each([
@@ -323,7 +298,7 @@ describe('verification results', () => {
     expect(document.querySelector('pre')!.textContent).toContain(`approve${escaped}`);
     expect(document.querySelector('pre')!.textContent).not.toMatch(/[\u202E\u200B\u2028\u2029]/u);
     expect(document.querySelector('#scan-result img, #scan-result script')).toBeNull();
-    button('Back').click();
+    button('Structured').click();
     button('Scan another').click();
     expect(document.body.textContent).not.toContain(hostile);
   });
@@ -365,7 +340,7 @@ describe('verification results', () => {
     expect(Array.from(document.querySelectorAll('.value-placeholder'), (node) => node.textContent)).toEqual(['(empty)', '(empty)']);
     button('Raw data').click();
     expect(JSON.parse(document.querySelector('pre')!.textContent)).toEqual(payload);
-    button('Back').click();
+    button('Structured').click();
     expect(field('"literal"')).toBe('"(empty)"');
     expect(field('"text"')).toBe('(empty)');
     expect(field('"items"')).toBe('(empty)');
@@ -385,7 +360,7 @@ describe('verification results', () => {
     if (payload.kind !== 'message') throw new Error('Expected message');
     payload.typedData.types.UnsignedNotice = [{ name: 'Sponsored by Xverse', type: 'string' }];
     scan(encodeAirGapMessage(payload));
-    expect(document.querySelector('#scan-result')!.textContent).not.toContain('Sponsored by Xverse');
+    expect(document.querySelector('#result-panel-0')!.textContent).not.toContain('Sponsored by Xverse');
     button('Raw data').click();
     expect(document.querySelector('pre')!.textContent).toContain('Sponsored by Xverse');
   });
@@ -394,28 +369,29 @@ describe('verification results', () => {
     scan(vectors.valid.find((vector) => vector.id === 'outsideExecution-unrestricted-large-validity-unknown-call')!.encoded);
     expect(document.body.textContent).toContain('Unrecognised call');
     const { readout } = verifyScannedText(vectors.valid.find((vector) => vector.id === 'outsideExecution-unrestricted-large-validity-unknown-call')!.encoded);
-    for (const row of readout.calls[0].fields) expect(field(row.label)).toBe(row.value);
+    for (const row of readout.fields) if (typeof row.value === 'string') expect(field(row.label)).toBe(row.value + (row.sub ?? ''));
     expect(field('Allowed caller')).toBe('Any caller');
     scan();
-    expect(field('Token')).toBe('Unknown token');
+    expect(field('Token contract')).toBe('Unknown token');
     expect(field('Amount')).toBe('115792089237316195423570985008687907853269984665640564039457584007913129639935 raw units');
-    expect(field('Contract address')).toBe('0x456');
+    expect(document.querySelector('.field-detail')!.textContent).toBe('0x456');
+    expect(document.querySelector('.token-fallback')!.textContent).toBe('?');
   });
 
   it('keeps all controls in reading order with native keyboard behavior and visible focus', () => {
     scan();
-    for (const label of ['Copy hash', 'Raw data', 'Scan another']) {
+    for (const [label, tabIndex] of [['Structured', 0], ['Raw data', -1], ['Scan another', 0]] as const) {
       const control = button(label);
       expect(control.tagName).toBe('BUTTON');
-      expect(control.tabIndex).toBe(0);
+      expect(control.tabIndex).toBe(tabIndex);
       expect(control.disabled).toBe(false);
       control.focus();
       expect(document.activeElement).toBe(control);
     }
     expect(document.querySelector('[tabindex="1"]')).toBeNull();
     button('Raw data').click();
-    button('Back').focus();
-    expect(document.activeElement).toBe(button('Back'));
+    expect(button('Raw data').tabIndex).toBe(0);
+    expect(button('Structured').tabIndex).toBe(-1);
   });
 
   it('allows full long addresses and raw strings to wrap without truncation', () => {
@@ -459,51 +435,6 @@ describe('verification results', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('does not let a delayed clipboard response alter a subsequent error', async () => {
-    let finish!: () => void;
-    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
-    scan();
-    button('Copy hash').click();
-    button('Scan another').click();
-    scan('invalid');
-    finish();
-    await Promise.resolve();
-    expect(document.querySelector('.hash-card')).toBeNull();
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("This isn't an Xverse verification code.");
-    expect(document.body.textContent).not.toContain('Copied');
-  });
-
-  it.each(['resolve', 'reject'] as const)('ignores a stale clipboard %s after Raw data and Back reattach the card', async (outcome) => {
-    vi.useFakeTimers();
-    let resolve!: () => void;
-    let reject!: (reason: unknown) => void;
-    const write = vi.spyOn(navigator.clipboard, 'writeText').mockImplementationOnce(() => new Promise<void>((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }));
-    scan();
-    const card = document.querySelector('.hash-card');
-    const copy = button('Copy hash');
-    copy.click();
-    copy.click();
-    expect(write).toHaveBeenCalledOnce();
-    button('Raw data').click();
-    button('Back').click();
-    expect(document.querySelector('.hash-card')).toBe(card);
-    expect(copy.isConnected).toBe(true);
-    if (outcome === 'resolve') resolve();
-    else reject(new Error('Permission denied'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(copyStatus().textContent).toBe('');
-    expect(copyStatus().className).toBe('copy-status');
-    expect(vi.getTimerCount()).toBe(0);
-    write.mockResolvedValueOnce();
-    copy.click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(copyStatus().textContent).toBe('Copied');
-  });
-
   it('does not style a signed primary type named Unknown token as a token warning', () => {
     const payload = decodeAirGapPayload(vectors.valid.find((vector) => vector.id === 'message-sepolia')!.encoded);
     if (payload.kind !== 'message') throw new Error('Expected message');
@@ -512,31 +443,30 @@ describe('verification results', () => {
     const hash = hashAirGapPayload(payload);
     scan(encodeAirGapMessage(payload));
     expect(field('Primary type')).toBe('Unknown token');
-    expect(document.querySelector('.unknown-token')).toBeNull();
+    expect(document.querySelector('.caution-value')).toBeNull();
     expect(document.querySelector('.hash-grid')!.textContent).toBe(formatAirGapHash(hash));
   });
 
-  it('uses caution metadata and neutral recognised action badges', () => {
+  it('marks unknown tokens and unrecognised calls with caution styling only', () => {
     scan();
-    expect(document.querySelector('.unknown-token')!.textContent).toBe('Unknown token');
-    expect(document.querySelector('.call-action')!.classList.contains('is-neutral')).toBe(true);
-    expect(document.querySelector('.call-action')!.classList.contains('is-success')).toBe(false);
-    expect(document.querySelector('.calls')!.getAttribute('role')).toBe('list');
+    expect([...document.querySelectorAll('.caution-value')].map((node) => node.textContent)).toEqual([
+      '115792089237316195423570985008687907853269984665640564039457584007913129639935 raw units', 'Unknown token',
+    ]);
+    expect(document.querySelector('.cards')!.firstElementChild!.textContent).toBe('Call 1 of 1Transfer');
     scan(vectors.valid.find((vector) => vector.id === 'outsideExecution-unrestricted-large-validity-unknown-call')!.encoded);
-    expect(document.querySelector('.call-action')!.classList.contains('is-caution')).toBe(true);
+    expect([...document.querySelectorAll('.caution-value')].map((node) => node.textContent)).toContain('Unrecognised call');
   });
 
   it.each(vectors.valid)('preserves exact numeric text and associates units for $id', (vector) => {
     scan(vector.encoded);
     const { readout } = verifyScannedText(vector.encoded);
-    const numericFields = [...readout.fields, ...readout.calls.flatMap((call) => call.fields)].filter((row) => row.numeric);
+    const numericFields = readout.fields.filter((row) => row.numeric);
     expect(document.querySelectorAll('.numeric-value')).toHaveLength(numericFields.length);
     for (const [index, row] of numericFields.entries()) {
       const value = document.querySelectorAll('.numeric-value')[index];
-      expect(value.previousElementSibling!.textContent).toBe(row.label);
+      expect(labelOf(value.previousElementSibling!)).toBe(row.label);
       expect(value.classList.contains('numeric-value')).toBe(true);
       expect(value.textContent).toBe(row.value);
-      expect(getComputedStyle(value).fontFamily).toContain('monospace');
       if ((row.value as string).includes(' ')) {
         expect(getComputedStyle(value.querySelector('.numeric-unit')!).whiteSpace).toBe('nowrap');
       }
@@ -560,25 +490,24 @@ describe('verification results', () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(document.querySelector('input, textarea')).toBeNull();
   });
-  it('names result regions and marks semantic copy feedback', async () => {
+  it('names the hash and signed-detail regions', () => {
     scan();
-    for (const section of document.querySelectorAll('.hash-card, .signed-details')) {
-      const heading = document.getElementById(section.getAttribute('aria-labelledby')!);
-      expect(heading).not.toBeNull();
-      expect(section.contains(heading)).toBe(true);
+    const hashCard = document.querySelector('.hash-card')!;
+    const heading = document.getElementById(hashCard.getAttribute('aria-labelledby')!);
+    expect(heading).not.toBeNull();
+    expect(hashCard.contains(heading)).toBe(true);
+    expect(document.querySelector('.signed-details')!.getAttribute('aria-label')).toBe('Signed details');
+    for (const [index, tab] of [...document.querySelectorAll('[role="tab"]')].entries()) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+      expect(panel.getAttribute('role')).toBe('tabpanel');
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(tab.id).toBe(`result-tab-${index}`);
     }
-    expect(document.querySelector('.network')!.getAttribute('data-network')).toBe(verifyScannedText(vectors.valid[0].encoded).readout.network);
-    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    button('Copy hash').click();
-    await vi.waitFor(() => expect(copyStatus().classList.contains('is-success')).toBe(true));
-    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
-    button('Copy hash').click();
-    await vi.waitFor(() => expect(copyStatus().classList.contains('is-error')).toBe(true));
   });
 
   it('separates hex entries while preserving exact text and explicit monospace fields', () => {
     scan(vectors.valid.find((vector) => vector.payload.kind === 'vaultPrivateKeyApproval')!.encoded);
-    const keys = [...document.querySelectorAll('dt')].find((term) => term.textContent === 'Member public keys')!.nextElementSibling!;
+    const keys = [...document.querySelectorAll('dt')].find((term) => labelOf(term) === 'Member public keys')!.nextElementSibling!;
     const { readout } = verifyScannedText(vectors.valid.find((vector) => vector.payload.kind === 'vaultPrivateKeyApproval')!.encoded);
     const expected = readout.fields.find((row) => row.label === 'Member public keys')!.value as string;
     expect(keys.classList.contains('hex-value')).toBe(true);

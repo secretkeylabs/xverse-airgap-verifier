@@ -13,7 +13,7 @@ export default defineConfig({
         handler(html) {
           return html.replace(
             '<meta charset="UTF-8">',
-            `$&\n    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; font-src 'none'; img-src data: blob:; media-src blob:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`,
+            `$&\n    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; font-src data:; img-src data: blob:; media-src blob:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`,
           );
         },
       },
