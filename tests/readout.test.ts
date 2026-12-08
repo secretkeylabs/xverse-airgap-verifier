@@ -168,6 +168,7 @@ describe('exact transaction amounts and calls', () => {
     expect(call.caution).toBeUndefined();
     expect(row(call.fields, 'Token contract').caution).toBeUndefined();
     expect(row(call.fields, 'Amount').numeric).toBe(true);
+    expect(row(call.fields, 'Amount').caution).toBeUndefined();
     expect(row(call.fields, 'Amount').icon).toBe(contract === STRK ? 'STRK' : 'USDC.e');
     expect(value(call.fields, 'Amount')).toBe(amount);
     expect(value(call.fields, 'Recipient')).toBe('0x1234');
@@ -198,6 +199,17 @@ describe('exact transaction amounts and calls', () => {
     expect(value(call.fields, 'Spender')).toBe('0x1234');
   });
 
+  it.each([
+    [STRK, APPROVE, 'Approve', undefined],
+    ['0x999', TRANSFER, 'Transfer', true],
+  ] as const)('opens a single %s call with its action and flags an unknown token on the amount', (contract, selector, action, caution) => {
+    const fields = verifyScannedText(encode(invokeWire([[contract, selector, ['0x1234', '0x1', '0x0']]]))).readout.fields;
+    expect(fields.slice(0, 2).map((field) => [field.label, field.value])).toEqual([
+      ['Call 1 of 1', action], ['Amount', contract === STRK ? '0.000000000000000001 STRK' : '1 raw units'],
+    ]);
+    expect(fields[1].caution).toBe(caution);
+  });
+
   it('keeps unknown and wrong-network token amounts in exact raw units', () => {
     const readout = verifyScannedText(encode(invokeWire([
       [USDC_E, TRANSFER, ['0x1234', '0x1', '0x0']],
@@ -210,6 +222,7 @@ describe('exact transaction amounts and calls', () => {
       expect(value(call.fields, 'Token contract')).toBe('Unknown token');
       expect(row(call.fields, 'Token contract').caution).toBe(true);
       expect(row(call.fields, 'Amount').icon).toBeNull();
+      expect(row(call.fields, 'Amount').caution).toBe(true);
       expect(call.caution).toBeUndefined();
     }
     expect(value(calls[0].fields, 'Amount')).toBe('1 raw units');
@@ -258,7 +271,7 @@ describe('exact transaction amounts and calls', () => {
     expect(result.readout.fields.map((field) => field.label)).not.toContain('Maximum fee (fri)');
     expect(value(result.readout.fields, 'Vault (sender)')).toBe('0x123');
     expect(result.readout.fields.map((field) => field.label)).toEqual([
-      'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Network fee', 'Nonce', 'Call 1 of 1', 'Token contract',
+      'Call 1 of 1', 'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Network fee', 'Nonce', 'Token contract',
     ]);
     expect(value(result.readout.fields, 'Nonce')).toBe('9007199254740993');
     const bounds = {
@@ -298,8 +311,8 @@ describe('kind-specific signed readouts', () => {
     expect(value(fields, 'Valid until')).toBe('1893456000 (2030-01-01T00:00:00.000Z)');
     expect(value(fields, 'Outside-execution nonce')).toBe('9007199254740993');
     expect(fields.map((field) => field.label)).toEqual([
-      'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Allowed caller', 'Valid from', 'Valid until',
-      'Outside-execution nonce', 'Call 1 of 1', 'Token contract',
+      'Call 1 of 1', 'Amount', 'Vault (sender)', 'Recipient', 'Network', 'Allowed caller', 'Valid from', 'Valid until',
+      'Outside-execution nonce', 'Token contract',
     ]);
   });
 

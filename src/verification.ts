@@ -33,11 +33,14 @@ function fieldValue(row: ScalarReadoutField, value: HTMLElement) {
     }
     value.append(lines);
   } else if (row.placeholder) value.append(element('span', text, 'value-placeholder'));
-  else if (row.caution) value.append(element('span', text, 'caution-value'));
-  else if (row.numeric && text.includes(' ')) {
-    const unitStart = text.lastIndexOf(' ');
-    value.append(document.createTextNode(text.slice(0, unitStart)), element('span', text.slice(unitStart), 'numeric-unit'));
-  } else value.append(document.createTextNode(text));
+  else {
+    const target = row.caution ? element('span', undefined, 'caution-value') : value;
+    if (row.numeric && text.includes(' ')) {
+      const unitStart = text.lastIndexOf(' ');
+      target.append(document.createTextNode(text.slice(0, unitStart)), element('span', text.slice(unitStart), 'numeric-unit'));
+    } else target.append(document.createTextNode(text));
+    if (target !== value) value.append(target);
+  }
   if (row.sub) value.append(element('span', escapeDisplayText(row.sub), 'value-sub'));
 }
 

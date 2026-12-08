@@ -152,7 +152,7 @@ function callReadout(call: AirGapCall, chainId: AirGapChainId, index: number, co
         header: header(isApproval ? (amount === 0n ? 'Revoke approval' : 'Approve') : 'Transfer'),
         lead: [
           {
-            label: 'Amount', numeric: true, row: true, icon: token?.symbol ?? null,
+            label: 'Amount', numeric: true, row: true, icon: token?.symbol ?? null, ...(!token ? { caution: true as const } : {}),
             value: isApproval && amount === MAX_U256 ? 'Unlimited'
               : token ? `${groupThousands(formatUnits(amount, token.decimals))} ${token.symbol}` : `${amount} raw units`,
           },
@@ -176,12 +176,12 @@ function callReadout(call: AirGapCall, chainId: AirGapChainId, index: number, co
   };
 }
 
-/** One call reads like the design: amount and counterparty around the sender, call details last. */
+/** One call reads like the design, but its action comes first so an approval never reads as a send. */
 function callFields(calls: AirGapCall[], chainId: AirGapChainId, sender: ReadoutField, summary: ReadoutField[]): ReadoutField[] {
   const readouts = calls.map((call, index) => callReadout(call, chainId, index, calls.length));
   if (readouts.length === 1 && readouts[0].lead.length) {
     const [{ header, lead: [amount, counterparty], rest }] = readouts;
-    return [amount, sender, counterparty, ...summary, header, ...rest];
+    return [header, amount, sender, counterparty, ...summary, ...rest];
   }
   return [sender, ...summary, ...readouts.flatMap(({ header, lead, rest }) => [header, ...lead, ...rest])];
 }

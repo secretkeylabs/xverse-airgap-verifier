@@ -449,8 +449,10 @@ describe('verification results', () => {
 
   it('marks unknown tokens and unrecognised calls with caution styling only', () => {
     scan();
-    expect(document.querySelector('.caution-value')!.textContent).toBe('Unknown token');
-    expect(field('Call 1 of 1')).toBe('Transfer');
+    expect([...document.querySelectorAll('.caution-value')].map((node) => node.textContent)).toEqual([
+      '115792089237316195423570985008687907853269984665640564039457584007913129639935 raw units', 'Unknown token',
+    ]);
+    expect(document.querySelector('.cards')!.firstElementChild!.textContent).toBe('Call 1 of 1Transfer');
     scan(vectors.valid.find((vector) => vector.id === 'outsideExecution-unrestricted-large-validity-unknown-call')!.encoded);
     expect([...document.querySelectorAll('.caution-value')].map((node) => node.textContent)).toContain('Unrecognised call');
   });
