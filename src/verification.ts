@@ -75,7 +75,7 @@ function renderErrorView(container: HTMLElement, error: unknown) {
   message.prepend(warningIcon());
   container.append(element('h2', COPY.cannotVerify), message);
   if (error instanceof AirGapDecodeError && error.code === 'newerVersion') {
-    container.append(element('p', 'Download the latest verifier from the Xverse verifier releases page on a connected device. Check its SHA-256 against the one published with the release before opening it on your offline device.'));
+    container.append(element('p', 'Download the latest verifier on a connected device from https://github.com/secretkeylabs/xverse-airgap-verifier/releases (type this address rather than searching for it). Check its SHA-256 against the one published with the release before opening it on your offline device.'));
   }
   focus(message);
 }
