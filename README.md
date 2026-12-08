@@ -4,7 +4,7 @@ Standalone decoding and hash reconstruction for Xverse verification codes. It su
 
 ## Set up the downloaded verifier
 
-1. On a second trusted device, open the [official Xverse verifier releases page](https://github.com/secretkeylabs/xverse-airgap-verifier/releases) and choose a release. Its description lists the full 64-character SHA-256 of that release's `index.html`. Read the checksum on this device, separate from the signing computer: a compromised computer could replace both the file and the checksum displayed on it.
+1. On a second trusted device, open the [official Xverse verifier releases page](https://github.com/secretkeylabs/xverse-airgap-verifier/releases) and choose a release. Its description lists the full 64-character SHA-256 of that release's `index.html`. Read the checksum on this device, separate from the signing computer: a compromised computer could replace both the file and the checksum displayed on it. The checksum guards against a tampered download or a compromised computer, not against a compromised release: the file and its checksum come from the same release page.
 2. Download that release's `index.html` asset and move it to the offline desktop.
 3. Before opening the file, compute its SHA-256 on the offline desktop. Open a terminal in the folder containing `index.html` and run the command for your OS:
 
