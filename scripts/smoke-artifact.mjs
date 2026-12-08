@@ -55,8 +55,8 @@ try {
   await page.waitForSelector('#screen[data-camera-state="scanning"]');
   assert.equal(await page.locator('h1').textContent(), 'Xverse Verifier');
   assert.equal(await page.locator('h2').textContent(), 'Scan QR Code');
-  assert.equal(await page.locator('#connection').textContent(), 'Offline');
-  assert.equal(await page.locator('#connection').getAttribute('aria-label'), 'Offline (as reported by this browser)');
+  assert.equal(await page.locator('#connection').textContent(), 'Offline (as reported by this browser)');
+  assert.equal(await page.locator('#connection').evaluate((node) => node.firstChild.textContent), 'Offline');
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(await page.locator('#version').textContent(), `Version ${version}`);
   assert.ok((await page.locator('.safety-note').textContent()).includes('This page holds no keys and never asks for a seed phrase. It makes no network requests.'));
@@ -74,7 +74,7 @@ try {
   assert.equal((await page.locator('.hash-grid li').allTextContents()).join(''), hash);
 
   await context.setOffline(false);
-  await page.waitForFunction(() => document.querySelector('#connection')?.textContent === 'Online');
+  await page.waitForFunction(() => document.querySelector('#connection')?.firstChild?.textContent === 'Online');
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Scan another', exact: true }).click();
   await page.waitForSelector('#screen[data-camera-state="scanning"]');

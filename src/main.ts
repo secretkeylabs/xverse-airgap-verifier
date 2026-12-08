@@ -130,8 +130,8 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
   }
 
   function updateConnection() {
-    connection.textContent = navigator.onLine ? 'Online' : 'Offline';
-    connection.setAttribute('aria-label', navigator.onLine ? 'Online' : 'Offline (as reported by this browser)');
+    // Live regions announce their text, not aria-label, so the qualifier is hidden text, not a label.
+    connection.replaceChildren(navigator.onLine ? 'Online' : 'Offline', element('span', COPY.connectionQualifier, 'sr-only'));
     connection.className = navigator.onLine ? 'pill online' : 'pill';
   }
   function stop() {

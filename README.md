@@ -19,7 +19,7 @@ Standalone decoding and hash reconstruction for Xverse verification codes. It su
 
 The page never verifies itself and displays no checksum of its own file. Its version identifies the release; it does not prove authenticity. Repeat the download and checksum steps for every update or retried download. An older file continues to support its existing payload versions.
 
-The "Online" or "Offline" pill in the header is only the browser's network-status hint; screen readers announce it as "Offline (as reported by this browser)". It proves neither network isolation nor file integrity. Verification works in either reported state. The released HTML makes no network requests, including for fonts, and uses no analytics or persistent storage. It holds no keys and never asks for a seed phrase, private key or other secret.
+The "Online" or "Offline" pill in the header is only the browser's network-status hint; its visually hidden text makes screen readers announce "Offline (as reported by this browser)". It proves neither network isolation nor file integrity. Verification works in either reported state. The released HTML makes no network requests, including for fonts, and uses no analytics or persistent storage. It holds no keys and never asks for a seed phrase, private key or other secret.
 
 ## Build and check a release
 

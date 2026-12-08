@@ -67,14 +67,15 @@ describe('verifier shell', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     window.dispatchEvent(new Event('online'));
     const connection = document.querySelector('#connection')!;
-    expect(connection.textContent).toBe('Online');
-    expect(connection.getAttribute('aria-label')).toBe('Online');
+    // The live region announces its text, so the qualifier is visually hidden text rather than an aria-label.
+    expect(connection.textContent).toBe('Online (as reported by this browser)');
+    expect(connection.querySelector('.sr-only')!.textContent).toBe(' (as reported by this browser)');
+    expect(connection.hasAttribute('aria-label')).toBe(false);
     expect(connection.className).toBe('pill online');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     window.dispatchEvent(new Event('offline'));
-    expect(connection.textContent).toBe('Offline');
-    // The visible word is short; the accessible name keeps the hint's limits.
-    expect(connection.getAttribute('aria-label')).toBe('Offline (as reported by this browser)');
+    expect(connection.textContent).toBe('Offline (as reported by this browser)');
+    expect(connection.firstChild!.textContent).toBe('Offline');
     expect(connection.className).toBe('pill');
     expect(fetch).not.toHaveBeenCalled();
   });
