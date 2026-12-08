@@ -179,8 +179,10 @@ function callReadout(call: AirGapCall, chainId: AirGapChainId, index: number, co
 /** One call reads like the design, but its action comes first so an approval never reads as a send. */
 function callFields(calls: AirGapCall[], chainId: AirGapChainId, sender: ReadoutField, summary: ReadoutField[]): ReadoutField[] {
   const readouts = calls.map((call, index) => callReadout(call, chainId, index, calls.length));
-  if (readouts.length === 1 && readouts[0].lead.length) {
-    const [{ header, lead: [amount, counterparty], rest }] = readouts;
+  if (readouts.length === 1) {
+    const [{ header, lead, rest }] = readouts;
+    if (!lead.length) return [header, sender, ...summary, ...rest];
+    const [amount, counterparty] = lead;
     return [header, amount, sender, counterparty, ...summary, ...rest];
   }
   return [sender, ...summary, ...readouts.flatMap(({ header, lead, rest }) => [header, ...lead, ...rest])];

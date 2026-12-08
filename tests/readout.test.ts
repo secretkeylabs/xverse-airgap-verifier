@@ -210,6 +210,14 @@ describe('exact transaction amounts and calls', () => {
     expect(fields[1].caution).toBe(caution);
   });
 
+  it('opens a single unrecognised call with its caution header before the summary cards', () => {
+    const fields = verifyScannedText(encode(invokeWire([[STRK, '0x123', ['0x1']]]))).readout.fields;
+    expect(fields.map((field) => field.label)).toEqual([
+      'Call 1 of 1', 'Vault (sender)', 'Network', 'Network fee', 'Nonce', 'Contract address', 'Selector', 'Arguments (raw hex)',
+    ]);
+    expect(fields[0]).toMatchObject({ value: 'Unrecognised call', caution: true });
+  });
+
   it('keeps unknown and wrong-network token amounts in exact raw units', () => {
     const readout = verifyScannedText(encode(invokeWire([
       [USDC_E, TRANSFER, ['0x1234', '0x1', '0x0']],
