@@ -435,6 +435,8 @@ describe('verification results', () => {
       // The full address, as plain text, so users type it instead of searching for a lookalike.
       expect(document.body.textContent).toContain('https://github.com/secretkeylabs/xverse-airgap-verifier/releases');
       expect(document.querySelector('#scan-result a')).toBeNull();
+      expect(document.body.textContent).toContain('Compute its SHA-256 on your offline device');
+      expect(document.body.textContent).toContain('read on a second trusted device');
     }
     button('Scan another').click();
     expect(document.querySelector('[role="alert"]')).toBeNull();
