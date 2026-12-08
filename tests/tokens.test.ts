@@ -44,8 +44,8 @@ describe('bundled token identities', () => {
     const code = `XVAG:${Buffer.from(deflateSync(strToU8(JSON.stringify(wire)))).toString('base64')}`;
     const { readout } = verifyScannedText(code);
     const smallestUnit = { 6: '0.000001', 8: '0.00000001', 18: '0.000000000000000001' }[decimals];
-    expect(readout.calls[0].fields).toContainEqual(expect.objectContaining({ label: 'Amount', value: `${smallestUnit} ${symbol}` }));
-    expect(readout.fields).toContainEqual(expect.objectContaining({ label: 'Maximum fee', value: '0 STRK' }));
+    expect(readout.fields).toContainEqual(expect.objectContaining({ label: 'Amount', value: `${smallestUnit} ${symbol}`, icon: symbol }));
+    expect(readout.fields).toContainEqual(expect.objectContaining({ label: 'Network fee', value: 'Up to 0 STRK' }));
   });
 
   it.each(tokenFixtures.filter(([, , symbol]) => symbol !== 'STRK' && symbol !== 'ETH'))(

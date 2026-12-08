@@ -1,7 +1,7 @@
 import { version } from '../package.json';
 import { createCameraScanner, type CameraState } from './camera';
 import { COPY } from './copy';
-import { button, element, focus, warningIcon } from './dom';
+import { button, element, focus, infoIcon, warningIcon } from './dom';
 import { renderScannedCode } from './verification';
 
 export type ResultRenderer = (container: HTMLElement, scanned: string, scanAnother?: HTMLButtonElement) => (() => void) | undefined;
@@ -51,6 +51,9 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
   const viewfinder = element('div', undefined, 'viewfinder');
   const viewfinderWindow = element('div', undefined, 'viewfinder-window');
   viewfinderWindow.setAttribute('aria-hidden', 'true');
+  for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) viewfinderWindow.append(element('span', undefined, `corner ${corner}`));
+  const safetyNote = element('p', COPY.safetyNote, 'safety-note');
+  safetyNote.prepend(infoIcon());
   viewfinder.append(video, viewfinderWindow);
   const status = element('p');
   status.id = 'camera-status';
@@ -101,18 +104,22 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
     resetResult();
     screen.replaceChildren();
     document.body.classList.toggle('camera-active', Boolean(view?.active));
+    document.body.classList.toggle('showing-result', !view);
     if (!view) {
       screen.append(results);
       return;
     }
+    if (view.active) screen.append(viewfinder);
     screen.append(element('h2', view.heading));
-    if (view.active) screen.append(element('p', COPY.scanInstruction), viewfinder);
+    if (view.active) screen.append(element('p', COPY.scanInstruction, 'instruction'));
     status.setAttribute('role', view.role);
+    status.className = view.role === 'status' ? 'status-line' : '';
     status.textContent = view.message;
     if (view.role === 'alert') status.prepend(warningIcon());
     screen.append(status);
     if (state === 'denied') screen.append(renderCameraPermissionHelp());
     if (view.action) screen.append(button(view.action, scanAnother));
+    screen.append(safetyNote);
     if (view.role === 'alert') focus(status);
     else if (!view.active) focus(screen);
     if (state === 'starting') {
@@ -123,8 +130,9 @@ export function mountVerifier(renderResult: ResultRenderer = renderScannedCode) 
   }
 
   function updateConnection() {
-    connection.textContent = navigator.onLine ? 'Online' : 'Offline (as reported by this browser)';
-    connection.className = navigator.onLine ? 'pill warning' : 'pill';
+    connection.textContent = navigator.onLine ? 'Online' : 'Offline';
+    connection.setAttribute('aria-label', navigator.onLine ? 'Online' : 'Offline (as reported by this browser)');
+    connection.className = navigator.onLine ? 'pill online' : 'pill';
   }
   function stop() {
     scanner.stop();

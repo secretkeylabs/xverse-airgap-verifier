@@ -9,7 +9,8 @@ const vendor = resolve(root, 'vendor');
 const edges: Record<string, readonly string[]> = {
   'entry.ts': ['main.ts', 'style.css'],
   'main.ts': ['camera.ts', 'copy.ts', 'dom.ts', 'verification.ts', '../package.json'],
-  'verification.ts': ['airgap.ts', 'copy.ts', 'dom.ts', 'readout/index.ts'],
+  'verification.ts': ['airgap.ts', 'copy.ts', 'dom.ts', 'icons.ts', 'readout/index.ts'],
+  'icons.ts': ['icons/eth.svg', 'icons/strk.svg', 'icons/usdc.svg', 'icons/usdt.svg', 'tokens.ts'],
   'readout/index.ts': ['airgap.ts', 'tokens.ts', 'copy.ts'],
   'tokens.ts': ['airgap.ts'],
   'camera.ts': ['jsqr'],

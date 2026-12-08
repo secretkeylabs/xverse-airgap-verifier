@@ -19,7 +19,7 @@ Standalone decoding and hash reconstruction for Xverse verification codes. It su
 
 The page never verifies itself and displays no checksum of its own file. Its version identifies the release; it does not prove authenticity. Repeat the download and checksum steps for every update or retried download. An older file continues to support its existing payload versions.
 
-The browser's "Online" or "Offline (as reported by this browser)" indicator is only a network-status hint. It proves neither network isolation nor file integrity. Verification works in either reported state. The released HTML makes no network requests, including for fonts, and uses no analytics or persistent storage. It holds no keys and never asks for a seed phrase, private key or other secret.
+The "Online" or "Offline" pill in the header is only the browser's network-status hint; screen readers announce it as "Offline (as reported by this browser)". It proves neither network isolation nor file integrity. Verification works in either reported state. The released HTML makes no network requests, including for fonts, and uses no analytics or persistent storage. It holds no keys and never asks for a seed phrase, private key or other secret.
 
 ## Build and check a release
 
@@ -37,7 +37,7 @@ npm run test:artifact
 sha256sum dist/index.html
 ```
 
-The only build output is `dist/index.html`. JavaScript and CSS are embedded; fonts come from the operating system. The build injects a Content Security Policy before scripts and styles. It denies network destinations, connections, downloaded fonts, workers, objects, forms and base URLs, permitting inline scripts/styles and only local data/blob images and blob media. Inline code permissions are needed for the single-file app. The policy follows the [CSP source and fallback rules](https://www.w3.org/TR/CSP/).
+The only build output is `dist/index.html`. JavaScript, CSS, token icons and the Inter font are embedded. The build injects a Content Security Policy before scripts and styles. It denies network destinations, connections, workers, objects, forms and base URLs, permitting inline scripts/styles, fonts embedded as data URLs, and only local data/blob images and blob media. Inline code permissions are needed for the single-file app. The policy follows the [CSP source and fallback rules](https://www.w3.org/TR/CSP/).
 
 `tests/release.test.ts` builds twice and checks the output files, resource references, CSP, matching SHA-256 values and the development-server distinction. `npm run test:artifact` opens the built file with networking disabled in headless Chromium, feeds a known QR through the real decoder, checks the displayed hash, exercises Raw data and Scan another, and checks for network requests, console errors and storage after scanning and reloading. The PNG fixture in `tests/fixtures/invokeV3-sepolia.png` encodes the vendored `invokeV3-sepolia` vector. Playwright's browser installation is for testing only; users need only the HTML and a supported browser.
 
@@ -56,6 +56,19 @@ Require `dist/index.html: OK`. Any difference blocks publication; investigate th
 Before publishing, open the exact artifact offline in current desktop Chrome, Firefox and Safari and scan a known vector. Check camera permissions and scan/reload behavior in each browser. The automated smoke covers Chromium; Firefox and Safari need separate release checks.
 
 Publish the exact same `index.html`, release version, full SHA-256, source tag, toolchain versions and these setup instructions on the verifier releases page and the Xverse support site. Download the file back from **each** channel and run the OS checksum command on both downloads. Both downloads and a rebuild of the tag must match the published value. Do not edit or reformat the HTML after hashing. Do not announce a release while either channel, checksum, download or browser check is missing or disagrees. Have someone outside the release team follow the setup instructions before release. This repository does not publish either channel; their availability is a release prerequisite.
+
+## Embedded font
+
+`src/fonts/inter-{400,500,700}.woff2` are Inter 4.1 (SIL Open Font License 1.1, `src/fonts/OFL.txt`) from the official [rsms/inter v4.1 release](https://github.com/rsms/inter/releases/tag/v4.1) (`Inter-4.1.zip`, SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`), trimmed to the characters this page uses with fontTools 4.69.1:
+
+```sh
+pyftsubset extras/ttf/Inter-Regular.ttf \
+  --unicodes='U+0020-007E,U+00A0,U+00B7,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026' \
+  --layout-features='kern,tnum' --no-hinting --desubroutinize --name-IDs='*' \
+  --flavor=woff2 --output-file=src/fonts/inter-400.woff2
+```
+
+Repeat with `Inter-Medium.ttf` → `inter-500.woff2` and `Inter-Bold.ttf` → `inter-700.woff2`. The files are committed, so builds need neither Python nor a network connection. Add a character to the `--unicodes` list before using it in the page.
 
 ## Development server
 

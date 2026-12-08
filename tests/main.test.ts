@@ -21,8 +21,14 @@ describe('verifier shell', () => {
     expect(document.body.textContent).toContain("Point this device's camera at the QR code on your computer.");
     expect(document.querySelector('video')!.playsInline).toBe(true);
     expect(document.querySelector('video')!.muted).toBe(true);
-    expect(document.querySelector('.viewfinder-window')).not.toBeNull();
-    expect(document.body.textContent).toContain('This page holds no keys and makes no network requests.');
+    expect(document.querySelectorAll('.viewfinder-window > .corner')).toHaveLength(4);
+    const screen = document.querySelector('#screen')!;
+    expect([...screen.children].map((node) => node.className || node.tagName)).toEqual([
+      'viewfinder', 'H2', 'instruction', 'status-line', 'safety-note',
+    ]);
+    expect(document.querySelector('.safety-note')!.textContent).toBe('This page holds no keys and never asks for a seed phrase. It makes no network requests.');
+    expect(document.querySelector('.safety-note svg')!.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('footer')!.textContent!.trim()).toBe(document.querySelector('#version')!.textContent);
     const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
     expect(document.querySelector('#version')!.textContent).toBe(`Version ${version}`);
     expect(document.body.textContent).not.toMatch(/calibration|paste|checksum/i);
@@ -60,11 +66,16 @@ describe('verifier shell', () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     window.dispatchEvent(new Event('online'));
-    expect(document.querySelector('#connection')!.textContent).toBe('Online');
-    expect(document.querySelector('#connection')!.classList.contains('warning')).toBe(true);
+    const connection = document.querySelector('#connection')!;
+    expect(connection.textContent).toBe('Online');
+    expect(connection.getAttribute('aria-label')).toBe('Online');
+    expect(connection.className).toBe('pill online');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     window.dispatchEvent(new Event('offline'));
-    expect(document.querySelector('#connection')!.textContent).toBe('Offline (as reported by this browser)');
+    expect(connection.textContent).toBe('Offline');
+    // The visible word is short; the accessible name keeps the hint's limits.
+    expect(connection.getAttribute('aria-label')).toBe('Offline (as reported by this browser)');
+    expect(connection.className).toBe('pill');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -104,7 +115,7 @@ describe('verifier shell', () => {
     expect(summary.hasAttribute('tabindex')).toBe(false);
     summary.focus();
     expect(document.activeElement).toBe(summary);
-    expect(getComputedStyle(summary).minHeight).toBe('44px');
+    expect(getComputedStyle(summary).minHeight).toBe('48px');
     expect([...help.querySelectorAll('dt')].map((node) => node.textContent)).toEqual([
       'Chrome', 'Firefox', 'Safari', 'macOS', 'Windows', 'iOS', 'Android',
     ]);
