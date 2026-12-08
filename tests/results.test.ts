@@ -430,7 +430,14 @@ describe('verification results', () => {
     expect(document.body.textContent).not.toContain(oldHash);
     expect(document.querySelector('pre')).toBeNull();
     expect(document.querySelector('video')).toBeNull();
-    if (vector.error === 'newerVersion') expect(document.body.textContent).toContain('Download the latest verifier');
+    if (vector.error === 'newerVersion') {
+      expect(document.body.textContent).toContain('Download the latest verifier');
+      // The full address, as plain text, so users type it instead of searching for a lookalike.
+      expect(document.body.textContent).toContain('https://github.com/secretkeylabs/xverse-airgap-verifier/releases');
+      expect(document.querySelector('#scan-result a')).toBeNull();
+      expect(document.body.textContent).toContain('Compute its SHA-256 on your offline device');
+      expect(document.body.textContent).toContain('read on a second trusted device');
+    }
     button('Scan another').click();
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });

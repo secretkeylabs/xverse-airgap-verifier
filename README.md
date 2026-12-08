@@ -4,8 +4,8 @@ Standalone decoding and hash reconstruction for Xverse verification codes. It su
 
 ## Set up the downloaded verifier
 
-1. On a second trusted device, open the official Xverse verifier releases page and the Xverse support-site verifier page. Choose the same release version on both. Compare their complete SHA-256 values on that device, separate from the signing computer. A compromised computer could replace both the file and the checksum displayed on it.
-2. Download that release's `index.html` from either channel and move it to the offline desktop. Each channel must offer the identical file and the same full 64-character SHA-256. A support-site download is an alternative when a release download fails, but both published checksums must still be available and agree.
+1. On a second trusted device, open the [official Xverse verifier releases page](https://github.com/secretkeylabs/xverse-airgap-verifier/releases) and choose a release. Its description lists the full 64-character SHA-256 of that release's `index.html`. Read the checksum on this device, separate from the signing computer: a compromised computer could replace both the file and the checksum displayed on it. The checksum guards against a tampered download or a compromised computer, not against a compromised release: the file and its checksum come from the same release page.
+2. Download that release's `index.html` asset and move it to the offline desktop.
 3. Before opening the file, compute its SHA-256 on the offline desktop. Open a terminal in the folder containing `index.html` and run the command for your OS:
 
    | OS | Command | Standard tool |
@@ -14,7 +14,7 @@ Standalone decoding and hash reconstruction for Xverse verification codes. It su
    | Linux | `sha256sum index.html` | GNU Coreutils |
    | Windows PowerShell | `Get-FileHash -Algorithm SHA256 -LiteralPath .\index.html` | PowerShell `Get-FileHash` |
 
-4. Compare the computed hash with **both** published values read on the second device. Compare every character; uppercase and lowercase hex mean the same value. If either published checksum is missing, the two channels disagree, or the computed checksum differs from either channel, **stop, delete the file, and try again later or contact Xverse support**. This also applies if either channel is unavailable. Setup is incomplete until the computed hash matches both channels.
+4. Compare the computed hash with the published value read on the second device. Compare every character; uppercase and lowercase hex mean the same value. If the release has no checksum, or the computed checksum differs from it, **stop, delete the file, and try again later or [contact Xverse support](https://support.xverse.app/hc/en-us)**. Setup is incomplete until the computed hash matches the published one.
 5. Disconnect networking using the operating system, then open the checked `index.html` directly in current desktop Chrome, Firefox or Safari, using a `file://` URL. Allow camera access in the browser and OS when prompted. Point the camera at the verification QR code on the signing computer. Compare every hash character with your Ledger before signing.
 
 The page never verifies itself and displays no checksum of its own file. Its version identifies the release; it does not prove authenticity. Repeat the download and checksum steps for every update or retried download. An older file continues to support its existing payload versions.
@@ -55,7 +55,7 @@ Require `dist/index.html: OK`. Any difference blocks publication; investigate th
 
 Before publishing, open the exact artifact offline in current desktop Chrome, Firefox and Safari and scan a known vector. Check camera permissions and scan/reload behavior in each browser. The automated smoke covers Chromium; Firefox and Safari need separate release checks.
 
-Publish the exact same `index.html`, release version, full SHA-256, source tag, toolchain versions and these setup instructions on the verifier releases page and the Xverse support site. Download the file back from **each** channel and run the OS checksum command on both downloads. Both downloads and a rebuild of the tag must match the published value. Do not edit or reformat the HTML after hashing. Do not announce a release while either channel, checksum, download or browser check is missing or disagrees. Have someone outside the release team follow the setup instructions before release. This repository does not publish either channel; their availability is a release prerequisite.
+Publish a release on the [releases page](https://github.com/secretkeylabs/xverse-airgap-verifier/releases) from the release tag, with the exact `index.html` as its only asset. Its description gives the release version, the full SHA-256, the source tag and commit, the toolchain versions and a link to [these setup instructions](#set-up-the-downloaded-verifier). Download the asset back from the published release and run the OS checksum command on it. The download and a rebuild of the tag must match the published value. Do not edit or reformat the HTML after hashing. Do not announce a release while its checksum, download or browser check is missing or disagrees. Have someone outside the release team follow the setup instructions before release.
 
 ## Embedded font
 

@@ -145,6 +145,8 @@ pre { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.5; ov
 .dock > button { width: 100%; }
 #scan-result { flex: 1; display: flex; flex-direction: column; }
 
+#scan-result p { overflow-wrap: anywhere; }
+
 footer { margin-top: auto; padding: 24px 0; text-align: center; color: var(--ink-secondary); }
 footer p { margin: 0; }
 .showing-result footer { display: none; }
